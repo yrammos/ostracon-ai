@@ -1275,17 +1275,18 @@ else, using null for anything the text does not show:
         if not title:
             info['status'] = 'skipped: no title'
             return None, info
-        who = 'the web search' if engine == 'claude' else 'Gemini'
-        self._log(f"   Searching for the type ({engine})...", 'info')
-        if engine == 'claude':
-            r = claude_search.decide_type(query, TYPE_DEFINITIONS, self._create)
-            self._log(f"   Web searches: {r.get('searches', 0)} (limit {claude_search.MAX_USES})", 'info')
-        elif engine == 'ai-mode':
-            r = ai_mode.decide_type(fields, log=lambda m: self._log(m, 'dim'))
-            info['entry'] = r.get('entry')
-        else:
-            gm = self.config.get('gemini_model') or gemini_search.MODEL
-            r = gemini_search.decide_type(query, TYPE_DEFINITIONS, key, model=gm)
+        r = self._run_type_search(engine, fields, query, key)
+        if engine == 'ai-mode':
+            failure = self._ai_mode_failure(r)
+            if failure:
+                # Claude's web search instead: a grounded type, and step 4b's
+                # questions asked in its conversation (#132).
+                info['ai_mode_status'], info['fallback_from'] = failure, 'ai-mode'
+                self._log(f"   ⚠️  AI Mode failed ({failure}) - falling back to the web search", 'warning')
+                engine = info['engine'] = 'claude'
+                r = self._run_type_search(engine, fields, query, key)
+        info['entry'] = r.get('entry')
+        who = {'claude': 'the web search', 'ai-mode': 'AI Mode'}.get(engine, 'Gemini')
         info['usage'] += r.get('usage') or []
         info.update({k: r.get(k) for k in ('type', 'found', 'reason', 'answer', 'sources', 'queries',
                                             'searches', 'history')})
@@ -1304,6 +1305,31 @@ else, using null for anything the text does not show:
         info['status'] = 'decided'
         self._log(f"   Type search: @{r['type']} ({r.get('reason', '')})", 'info')
         return r['type'], info
+
+    def _run_type_search(self, engine, fields, query, key):
+        """One engine's type search (steps 2b-2c): its decide_type() result."""
+        self._log(f"   Searching for the type ({engine})...", 'info')
+        if engine == 'claude':
+            r = claude_search.decide_type(query, TYPE_DEFINITIONS, self._create)
+            self._log(f"   Web searches: {r.get('searches', 0)} (limit {claude_search.MAX_USES})", 'info')
+            return r
+        if engine == 'ai-mode':
+            return ai_mode.decide_type(fields, log=lambda m: self._log(m, 'dim'))
+        gm = self.config.get('gemini_model') or gemini_search.MODEL
+        return gemini_search.decide_type(query, TYPE_DEFINITIONS, key, model=gm)
+
+    @staticmethod
+    def _ai_mode_failure(r):
+        """Why AI Mode's result gives no usable type, or None: an error (a
+        block page, a refused permission, Chrome), no entry in the answer, or
+        a type not on the list."""
+        if r.get('error'):
+            return r['error']
+        if not r.get('found') or not r.get('type'):
+            return r.get('reason') or 'no entry in the answer'
+        if r['type'] not in gemini_search.listed_types(TYPE_DEFINITIONS):
+            return f"@{r['type']} is not on the list"
+        return None
 
     def _search_engine(self):
         """'claude' (default: Claude's web search, capped per item), 'gemini',

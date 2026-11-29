@@ -13,8 +13,8 @@ engines).
 Needs Google Chrome running and signed in, View > Developer > "Allow
 JavaScript from Apple Events", and Automation permission for whatever runs
 the pipeline. Any failure (a block page, a refused permission, no entry
-within the time limit) is reported as such, and the extraction then chooses
-the type itself.
+within the time limit, a type not on the list) is reported as such, and
+the pipeline then runs Claude's web search instead (#132).
 """
 from __future__ import annotations
 

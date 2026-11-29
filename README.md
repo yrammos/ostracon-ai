@@ -47,7 +47,7 @@ For each source, the agent works in five stages
 1. **Extract text**: from the PDF, with OCR for scanned pages, or from the bookmarked page.
 2. **Identify type** [`gemini_type_check`, `type_search`]; when off, or when nothing is found, Claude chooses the type in 3a.
    - a. **Identifies the item**: Claude reads the first pages for its title, author and, for a part, the item containing it.
-   - b. **Searches the web**: Claude Haiku 5.5, at most two searches per item (`claude`, the default); Google's AI Mode in a Chrome tab, which writes a whole BibLaTeX-Chicago entry (`ai-mode`); or Gemini with Google Search (`gemini`).
+   - b. **Searches the web**: Claude Haiku 5.5, at most two searches per item (`claude`, the default); Google's AI Mode in a Chrome tab, which writes a whole BibLaTeX-Chicago entry (`ai-mode`; when it fails or writes no usable entry, Claude's web search runs instead); or Gemini with Google Search (`gemini`).
    - c. **Estimates the type**: from the search results, or read from AI Mode's entry.
 3. **Create record**
    - a. **Estimates the entry fields**: with Claude, from the extracted text and the source's metadata, given the type from 2c, per the extraction rules and your house style. Optionally, Claude is also shown up to three library entries as models of form: the container's other items first, then the same type's most fully populated entries, one per author; only fields that biblatex or biblatex-chicago defines are shown [`library_exemplars`].
@@ -174,7 +174,7 @@ gemini_api_key_command: "security find-generic-password -s ostracon-gemini-api-k
 | `require_langid` | `false` | Colour an entry without `Langid`. |
 | `scrapingdog_api_key` | — | Enables Google Scholar. Or `scrapingdog_api_key_command`. |
 | `thin_yield_threshold` | `400` | Words a PDF must yield; fewer colours the entry. `0` disables. |
-| `type_search` | `"claude"` | Who runs 2b and 4b: `claude` (Claude Haiku 5.5, at most two web searches per item, $0.01 each) `gemini` (Google Search; Gemini decides how many searches), or `ai-mode` (Google Search's AI Mode in Chrome: no API cost; Chrome open and signed in, with View > Developer > Allow JavaScript from Apple Events). |
+| `type_search` | `"claude"` | Who runs 2b and 4b: `claude` (Claude Haiku 5.5, at most two web searches per item, $0.01 each) `gemini` (Google Search; Gemini decides how many searches), or `ai-mode` (Google Search's AI Mode in Chrome: no API cost; Chrome open and signed in, with View > Developer > Allow JavaScript from Apple Events; falls back to `claude` for an item it fails on). |
 | `validate_entries` | `true` | biber's data-model check. |
 | `verbose` | `true` | Progress on stderr. |
 
