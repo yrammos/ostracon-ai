@@ -437,6 +437,10 @@ class BiblioAgent:
             print("config: claude_md_file is no longer read; the extraction rules are "
                   f"rules_file (default {DEFAULT_RULES_FILE})", file=sys.stderr)
         config.setdefault('rules_file', DEFAULT_RULES_FILE)
+        # The window now waits for Start with no timeout.
+        if 'window_start_delay' in config or 'window_start_delay' in (config.get('interface') or {}):
+            print("config: window_start_delay is no longer read; the window waits for Start",
+                  file=sys.stderr)
         if not config.get('house_style_file') and DEFAULT_HOUSE_STYLE_FILE.is_file():
             config['house_style_file'] = str(DEFAULT_HOUSE_STYLE_FILE)
 
@@ -2478,9 +2482,9 @@ def _run_windowed(agent, pdf_files, move_files):
     win.show()
 
     def _process():
-        # Hold the first file until Start (or window_start_delay seconds), so
-        # the Model and Search popups apply from the very first file.
-        win.wait_to_start(_interface_setting(agent.config, 'window_start_delay', 5))
+        # Hold the first file until Start, so the Model and Search popups
+        # apply from the very first file.
+        win.wait_to_start()
         if win.cancelled:  # window closed before the worker thread got going
             win.finish(had_error=False)
             return

@@ -305,17 +305,14 @@ class ProgressWindow:
 
     # ── public methods ────────────────────────────────────────────────────────
 
-    def wait_to_start(self, delay):
-        """Block the worker until Start is pressed, the window is closed, or
-        `delay` seconds pass, counting down in the header, so the Model and
-        Search popups can be set before the first file. 0 starts at once.
+    def wait_to_start(self):
+        """Block the worker until Start is pressed or the window is closed, so
+        the Model and Search popups apply from the first file. There is no
+        timeout: the window is shown only to someone watching it.
         Returns False if the window was closed."""
-        delay = max(0, int(delay or 0))
-        for left in range(delay, 0, -1):
-            if self._start_event.is_set() or self._cancel_event.is_set():
-                break
-            self._set_header(f"Starting in {left} s \u2014 set Model and Search, or press Start")
-            self._start_event.wait(1.0)
+        self._set_header("Set Model and Search, then press Start (or Return)")
+        while not (self._start_event.is_set() or self._cancel_event.is_set()):
+            self._start_event.wait(0.5)
         button = self._start_button
         _on_main(lambda: button.setHidden_(True))
         return not self._cancel_event.is_set()
