@@ -561,16 +561,21 @@ def extract_content(pdf_path, min_first_words=450, last_words=150, min_words_thr
         # threshold (ocrdoc's "nothing to do" and "skipped" both exit 0) -
         # is reported in one line and handed to Tesseract below, retry and all.
         done = False
-        if engine == "google":
+        if engine == "google" and garbled:
+            # ocrdoc whites out visible text and reads only pictures (its
+            # docs/page-rules.md, rules 2-3), and garbled text is visible: it
+            # would return the figures and logos alone (665 words against
+            # Tesseract's 2,816 on mto.24.30.2.boylesherrill.pdf). Revisit if
+            # ocrdoc learns to read garbled pages.
+            say("⚠️  Google OCR (ocrdoc) skipped: it does not read visible text, "
+                "garbled or not. Using Tesseract", always=True)
+        elif engine == "google":
             google = run_google_ocr(pdf_path, ocr_pages, ocrdoc_path,
                                     language=language, timeout=ocr_timeout,
                                     ocrdoc_python=ocrdoc_python)
             if isinstance(google, dict):
                 g_texts, g_full, g_words = _merged(page_texts, google)
-                if garbled and is_unreadable(g_words):
-                    say("⚠️  Google OCR (ocrdoc) fell back to Tesseract: its text is "
-                        "unreadable too", always=True)
-                elif len(g_words) >= min_words_threshold:
+                if len(g_words) >= min_words_threshold:
                     page_texts, full_text, words = g_texts, g_full, g_words
                     total_words = len(words)
                     done = True

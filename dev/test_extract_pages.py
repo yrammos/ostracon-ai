@@ -572,15 +572,14 @@ def test_unreadable_layer_is_replaced_by_forced_ocr():
     return True
 
 
-def test_unreadable_google_reading_falls_back_to_tesseract():
-    # ocrdoc exits 0 without reading a page that already has text ("nothing
-    # to do"), so the subset comes back as the same glyph numbers.
-    def google(pdf_path, page_numbers, ocrdoc_path, language="eng", timeout=180,
-               ocrdoc_python=None):
-        return {n: _GLYPHS * 10 for n in page_numbers}
+def test_garbled_layer_skips_ocrdoc():
+    # ocrdoc whites out visible text, garbled or not, and reads only pictures:
+    # it is not asked at all.
+    def google(*a, **k):
+        raise AssertionError("ocrdoc run on a garbled text layer")
     _, total, lines, tesseract = _garbled_run(
         engine="auto", ocrdoc_preflight=_preflight(True), run_google_ocr=google)
-    assert any("unreadable too" in l for l in lines), lines
+    assert any("Google OCR (ocrdoc) skipped" in l for l in lines), lines
     assert [c["force"] for c in tesseract.calls] == [True], tesseract.calls
     assert total == 300, total
     return True
@@ -618,7 +617,7 @@ TESTS = [
     test_prose_among_notation_is_readable,
     test_too_little_text_is_not_judged,
     test_unreadable_layer_is_replaced_by_forced_ocr,
-    test_unreadable_google_reading_falls_back_to_tesseract,
+    test_garbled_layer_skips_ocrdoc,
     test_threshold_zero_leaves_an_unreadable_layer_alone,
 ]
 
