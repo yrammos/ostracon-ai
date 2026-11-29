@@ -136,6 +136,7 @@ gemini_type_check: false
 # "gemini" - Gemini with Google Search; Gemini decides how many searches.
 # "ai-mode" - Google Search's AI Mode in Chrome, no API cost: Chrome open and
 #            signed in, View > Developer > Allow JavaScript from Apple Events.
+#            An item it fails on gets "claude" instead.
 type_search: "claude"
 # type_search: "gemini" only: let Gemini search Google again for the closed
 # questions (off by default).
