@@ -13,6 +13,8 @@ from AppKit import (
     NSForegroundColorAttributeName, NSFontAttributeName,
     NSWindowStyleMaskTitled, NSWindowStyleMaskClosable,
     NSWindowStyleMaskUtilityWindow, NSWindowStyleMaskNonactivatingPanel,
+    NSWindowStyleMaskResizable,
+    NSViewWidthSizable, NSViewHeightSizable, NSViewMinXMargin, NSViewMinYMargin,
     NSBackingStoreBuffered, NSFloatingWindowLevel,
     NSWindowCollectionBehaviorCanJoinAllSpaces,
     NSMakeRect, NSMakeSize, NSMakeRange,
@@ -143,13 +145,14 @@ class ProgressWindow:
         self._font_body   = NSFont.fontWithName_size_("Menlo", 11.0) or NSFont.systemFontOfSize_(11.0)
         self._font_header = NSFont.boldSystemFontOfSize_(12.0)
 
-        W, H = 580, 372
+        W, H = 580, 372      # initial (and minimum) size; resizable, size remembered
 
         style = (
             NSWindowStyleMaskTitled
             | NSWindowStyleMaskClosable
             | NSWindowStyleMaskUtilityWindow
             | NSWindowStyleMaskNonactivatingPanel
+            | NSWindowStyleMaskResizable
         )
 
         panel = NSPanel.alloc().initWithContentRect_styleMask_backing_defer_(
@@ -164,7 +167,10 @@ class ProgressWindow:
         panel.setCollectionBehavior_(NSWindowCollectionBehaviorCanJoinAllSpaces)
         panel.setBackgroundColor_(self._colors['bg'])
         panel.setOpaque_(True)
+        panel.setMinSize_(NSMakeSize(W, H))
         panel.center()
+        # Restores the last size and position, if any (saved in user defaults).
+        panel.setFrameAutosaveName_("OstraconProgressWindow")
 
         content = panel.contentView()
 
@@ -180,6 +186,7 @@ class ProgressWindow:
         header.setFont_(self._font_header)
         header.setTextColor_(self._colors['header'])
         header.setStringValue_("Preparing…")
+        header.setAutoresizingMask_(NSViewWidthSizable | NSViewMinYMargin)
         content.addSubview_(header)
 
         # ── start button ─────────────────────────────────────────────────────
@@ -188,6 +195,7 @@ class ProgressWindow:
         start.setBezelStyle_(1)          # NSBezelStyleRounded
         start.setFont_(NSFont.systemFontOfSize_(11.0))
         start.setKeyEquivalent_("\r")
+        start.setAutoresizingMask_(NSViewMinXMargin | NSViewMinYMargin)
         content.addSubview_(start)
         self._start_button = start
 
@@ -205,6 +213,7 @@ class ProgressWindow:
             label.setFont_(NSFont.systemFontOfSize_(11.0))
             label.setTextColor_(self._colors['dim'])
             label.setStringValue_("Model:")
+            label.setAutoresizingMask_(NSViewMinYMargin)
             content.addSubview_(label)
 
             popup = NSPopUpButton.alloc().initWithFrame_pullsDown_(
@@ -217,6 +226,7 @@ class ProgressWindow:
                 self._selected_model = str(popup.titleOfSelectedItem())
             popup.setFont_(NSFont.systemFontOfSize_(11.0))
             popup.setToolTip_("Extraction model; applies from the next file")
+            popup.setAutoresizingMask_(NSViewMinYMargin)
             content.addSubview_(popup)
             self._popup = popup
 
@@ -233,6 +243,7 @@ class ProgressWindow:
             label.setFont_(NSFont.systemFontOfSize_(11.0))
             label.setTextColor_(self._colors['dim'])
             label.setStringValue_("Search:")
+            label.setAutoresizingMask_(NSViewMinYMargin)
             content.addSubview_(label)
 
             spop = NSPopUpButton.alloc().initWithFrame_pullsDown_(
@@ -246,6 +257,7 @@ class ProgressWindow:
                 self._selected_search = values[int(spop.indexOfSelectedItem())]
             spop.setFont_(NSFont.systemFontOfSize_(11.0))
             spop.setToolTip_("Type search and field answers; applies from the next file")
+            spop.setAutoresizingMask_(NSViewWidthSizable | NSViewMinYMargin)
             content.addSubview_(spop)
             self._search_popup = spop
 
@@ -256,6 +268,7 @@ class ProgressWindow:
         sep.setBordered_(False)
         sep.setDrawsBackground_(True)
         sep.setBackgroundColor_(self._colors['dim'])
+        sep.setAutoresizingMask_(NSViewWidthSizable | NSViewMinYMargin)
         content.addSubview_(sep)
 
         # ── scroll view + text view ──────────────────────────────────────────
@@ -268,6 +281,8 @@ class ProgressWindow:
         scroll.setHasHorizontalScroller_(False)
         scroll.setAutohidesScrollers_(True)
         scroll.setDrawsBackground_(False)
+        # The log takes all the growth.
+        scroll.setAutoresizingMask_(NSViewWidthSizable | NSViewHeightSizable)
 
         tv = NSTextView.alloc().initWithFrame_(NSMakeRect(0, 0, W, log_h))
         tv.setEditable_(False)
@@ -280,6 +295,7 @@ class ProgressWindow:
         tv.textContainer().setContainerSize_(NSMakeSize(W - 16, 1e7))
         tv.setHorizontallyResizable_(False)
         tv.setVerticallyResizable_(True)
+        tv.setAutoresizingMask_(NSViewWidthSizable)
 
         scroll.setDocumentView_(tv)
         content.addSubview_(scroll)
