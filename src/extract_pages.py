@@ -422,6 +422,40 @@ def extract_headers_footers(page_texts, num_pages, lines_per_edge=3):
     return "\n\n".join(sections)
 
 
+# A text layer can hold plenty of "words" that are not words: a font with no
+# Unicode mapping extracts as glyph numbers ("/i255/1/2/3", "/C97/C110"), or
+# as a substitution cipher. The word count then clears the OCR threshold and
+# the model is sent gibberish - mto.24.30.2.boylesherrill.pdf, whose replies
+# sometimes ran to max_tokens trying to decode it. Measured over the 489 PDFs
+# of dev/eval and one live batch (2026-11-29), the share of word-like tokens
+# among those of three or more characters was 0.000-0.173 for the three
+# unreadable layers and 0.598 or more for everything else (the lowest being
+# music examples and partimento scores, whose prose reads normally).
+READABLE_MIN_SHARE = 0.4
+READABLE_MIN_TOKENS = 50    # below this, too little text to judge
+
+
+def _wordlike(token):
+    """Mostly letters (any script), and more than one distinct letter."""
+    letters = [c for c in token if c.isalpha()]
+    return len(letters) * 2 >= len(token) and len(set(letters)) >= 2
+
+
+def readable_share(words):
+    """Share of word-like tokens among those of three or more characters, or
+    None when there are too few such tokens to judge."""
+    long_ = [w for w in words if len(w) >= 3]
+    if len(long_) < READABLE_MIN_TOKENS:
+        return None
+    return sum(map(_wordlike, long_)) / len(long_)
+
+
+def is_unreadable(words):
+    """True when the text is mostly not words (see READABLE_MIN_SHARE)."""
+    share = readable_share(words)
+    return share is not None and share < READABLE_MIN_SHARE
+
+
 def _merged(page_texts, ocr_result):
     """(page_texts, full_text, words) with the OCR'd pages substituted."""
     texts = list(page_texts)
@@ -478,9 +512,26 @@ def extract_content(pdf_path, min_first_words=450, last_words=150, min_words_thr
     words = split_into_words(full_text)
     total_words = len(words)
 
+    # An unreadable text layer is discarded and treated as no text at all:
+    # OCR reads the key pages, rasterized, since --skip-text would keep the
+    # garbage (every page carries text objects). min_words_threshold=0 still
+    # turns OCR off entirely.
+    garbled = min_words_threshold > 0 and is_unreadable(words)
+    if garbled:
+        share = readable_share(words)
+        page_texts = [""] * len(page_texts)
+        full_text, words, total_words = "", [], 0
+
     # Check if OCR is needed
     if total_words < min_words_threshold:
-        if not quiet:
+        if garbled:
+            message = (f"⚠️  The PDF's text layer is unreadable ({share:.0%} of it "
+                       "word-like). Reading key pages by OCR...")
+            if log is not None:
+                log(message)
+            elif not quiet:
+                print(message, file=sys.stderr)
+        elif not quiet:
             print(f"⚠️  Only {total_words} words extracted. Attempting OCR on key pages...", file=sys.stderr)
 
         # Determine OCR language
@@ -515,7 +566,10 @@ def extract_content(pdf_path, min_first_words=450, last_words=150, min_words_thr
                                     ocrdoc_python=ocrdoc_python)
             if isinstance(google, dict):
                 g_texts, g_full, g_words = _merged(page_texts, google)
-                if len(g_words) >= min_words_threshold:
+                if garbled and is_unreadable(g_words):
+                    say("⚠️  Google OCR (ocrdoc) fell back to Tesseract: its text is "
+                        "unreadable too", always=True)
+                elif len(g_words) >= min_words_threshold:
                     page_texts, full_text, words = g_texts, g_full, g_words
                     total_words = len(words)
                     done = True
@@ -528,7 +582,7 @@ def extract_content(pdf_path, min_first_words=450, last_words=150, min_words_thr
                 say(f"⚠️  Google OCR (ocrdoc) fell back to Tesseract: {reason}", always=True)
 
         ocr_result = None if done else run_ocr(
-            pdf_path, ocr_pages, language=language, timeout=ocr_timeout)
+            pdf_path, ocr_pages, language=language, timeout=ocr_timeout, force=garbled)
 
         if not done and not isinstance(ocr_result, dict):
             return f"Error: {ocr_result}", 0

@@ -514,6 +514,84 @@ def test_end_to_end_with_ocrdoc_fake_engine():
     return True
 
 
+# ── unreadable text layers ───────────────────────────────────────────────────
+# Constructed from the forms recorded in real PDFs (mto.24.30.2.boylesherrill,
+# McCreless2004, Fenaroli2018), not copied from them.
+
+_GLYPHS = "/i255/1/2/3/2/4/5/2/6/i255/8/2/9/10/2/11 /C97/C110/C121 /17/i255/18/19/20/21"
+_NOTATION = "{ { { (q = c. 72) 2 4 6 5 # 6Ap 6 œ œ ‰ œ ˙≈ œ ™j "
+_PROSE = ("There are two primary ways of realizing a partimento: oriented more "
+          "chordally or more contrapuntally, so that the student may choose. ")
+
+
+def test_glyph_numbers_are_unreadable():
+    words = extract_pages.split_into_words(_GLYPHS * 30)
+    assert extract_pages.readable_share(words) < 0.05, extract_pages.readable_share(words)
+    assert extract_pages.is_unreadable(words)
+    return True
+
+
+def test_prose_among_notation_is_readable():
+    # Score pages put many non-words beside the prose; the prose decides.
+    words = extract_pages.split_into_words((_NOTATION * 2 + _PROSE) * 20)
+    assert not extract_pages.is_unreadable(words), extract_pages.readable_share(words)
+    return True
+
+
+def test_too_little_text_is_not_judged():
+    words = extract_pages.split_into_words(_GLYPHS)
+    assert extract_pages.readable_share(words) is None
+    assert not extract_pages.is_unreadable(words)
+    return True
+
+
+def _garbled_run(engine="tesseract", **patches):
+    """_ocr_run() with every page's text layer replaced by glyph numbers."""
+    import tempfile
+    pages = [_GLYPHS * 10] * 6
+    tesseract = patches.pop("run_ocr", None) or _Tesseract()
+    lines = []
+    with tempfile.TemporaryDirectory() as td, _Patch(
+            run_ocr=tesseract, extract_all_text=lambda path: (pages, len(pages)), **patches):
+        text, total = extract_pages.extract_content(
+            _blank_pdf(td), quiet=True, ocr_engine=engine,
+            ocrdoc_path="/stub/ocrdoc", ocr_timeout=7, log=lines.append,
+            language_prompt_fn=lambda: "eng")
+    return text, total, lines, tesseract
+
+
+def test_unreadable_layer_is_replaced_by_forced_ocr():
+    text, total, lines, tesseract = _garbled_run()
+    # --skip-text would keep the garbage: every page carries text objects.
+    assert [c["force"] for c in tesseract.calls] == [True], tesseract.calls
+    # The garbage is discarded, not counted: 5 key pages x 60 OCR words.
+    assert total == 300, total
+    assert "/i255" not in text, text[:200]
+    assert any("text layer is unreadable" in l for l in lines), lines
+    return True
+
+
+def test_unreadable_google_reading_falls_back_to_tesseract():
+    # ocrdoc exits 0 without reading a page that already has text ("nothing
+    # to do"), so the subset comes back as the same glyph numbers.
+    def google(pdf_path, page_numbers, ocrdoc_path, language="eng", timeout=180,
+               ocrdoc_python=None):
+        return {n: _GLYPHS * 10 for n in page_numbers}
+    _, total, lines, tesseract = _garbled_run(
+        engine="auto", ocrdoc_preflight=_preflight(True), run_google_ocr=google)
+    assert any("unreadable too" in l for l in lines), lines
+    assert [c["force"] for c in tesseract.calls] == [True], tesseract.calls
+    assert total == 300, total
+    return True
+
+
+def test_threshold_zero_leaves_an_unreadable_layer_alone():
+    with _Canned([_GLYPHS * 10] * 3) as run:
+        out = run()
+    assert "/i255" in out["text"] if isinstance(out, dict) else "/i255" in str(out)
+    return True
+
+
 TESTS = [
     test_pdf_creation_date_is_not_passed_on,
     test_thin_yield_is_flagged_amber,
@@ -535,6 +613,12 @@ TESTS = [
     test_timeout_kills_ocrdoc_child_processes,
     test_ocrdoc_command_uses_ocrdocs_interpreter,
     test_end_to_end_with_ocrdoc_fake_engine,
+    test_glyph_numbers_are_unreadable,
+    test_prose_among_notation_is_readable,
+    test_too_little_text_is_not_judged,
+    test_unreadable_layer_is_replaced_by_forced_ocr,
+    test_unreadable_google_reading_falls_back_to_tesseract,
+    test_threshold_zero_leaves_an_unreadable_layer_alone,
 ]
 
 
