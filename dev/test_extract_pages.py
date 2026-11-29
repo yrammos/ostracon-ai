@@ -567,7 +567,8 @@ def test_unreadable_layer_is_replaced_by_forced_ocr():
     # The garbage is discarded, not counted: 5 key pages x 60 OCR words.
     assert total == 300, total
     assert "/i255" not in text, text[:200]
-    assert any("text layer is unreadable" in l for l in lines), lines
+    hit = [l for l in lines if "has a text layer" in l]
+    assert len(hit) == 1 and "garbled: only 0% of it reads as words" in hit[0], lines
     return True
 
 

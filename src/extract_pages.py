@@ -518,15 +518,16 @@ def extract_content(pdf_path, min_first_words=450, last_words=150, min_words_thr
     # turns OCR off entirely.
     garbled = min_words_threshold > 0 and is_unreadable(words)
     if garbled:
-        share = readable_share(words)
+        share, garbled_words = readable_share(words), total_words
         page_texts = [""] * len(page_texts)
         full_text, words, total_words = "", [], 0
 
     # Check if OCR is needed
     if total_words < min_words_threshold:
         if garbled:
-            message = (f"⚠️  The PDF's text layer is unreadable ({share:.0%} of it "
-                       "word-like). Reading key pages by OCR...")
+            message = (f"⚠️  The PDF has a text layer ({garbled_words} words), but it is "
+                       f"garbled: only {share:.0%} of it reads as words. Discarding it "
+                       "and reading key pages by OCR...")
             if log is not None:
                 log(message)
             elif not quiet:
