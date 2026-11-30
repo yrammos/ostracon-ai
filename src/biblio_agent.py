@@ -311,6 +311,21 @@ def render_problems(rendered, fields):
     return out
 
 
+_ENTRY_KEY = re.compile(r'(@\w+\s*\{)\s*([^,\s]*)\s*,')
+
+
+def with_pending_key(entry):
+    """The entry with a unique throwaway cite key, for import into BibDesk.
+
+    BibDesk's `import` meets a key already in the document with a modal
+    "Duplicate Cite Key" alert and does not return until someone clicks OK
+    (#136). The import script replaces this key with BibDesk's generated one
+    straight away, whose %u0 suffix then keeps it unique."""
+    import uuid
+    key = f"OstraconPending{uuid.uuid4().hex[:12]}"
+    return _ENTRY_KEY.sub(lambda m: m.group(1) + key + ",", entry, count=1)
+
+
 class BiblioAgent:
     def __init__(self, config_path="config.yaml"):
         """Initialize the agent with configuration."""
@@ -2054,7 +2069,7 @@ BibLaTeX entry, with no additional commentary."""
         with tempfile.NamedTemporaryFile(
             mode='w', suffix='.bib', delete=False, encoding='utf-8'
         ) as tmp:
-            tmp.write(entry)
+            tmp.write(with_pending_key(entry))
             tmp_path = tmp.name
 
         color_line = f"set color of pub to {self.UNVERIFIED_COLOR}\n    " if needs_color else ""
