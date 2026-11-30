@@ -11,6 +11,9 @@ Constructed fixtures; osascript is stubbed, so nothing reaches BibDesk. The
 alert itself was observed against a running BibDesk with a scratch .bib file
 (see #136); these tests only pin what the script is handed.
 
+The save_error tests pin what a failed save reports (#138): the reason, in
+one line, rather than "save failed" alone or a timeout quoting the script.
+
     python3 dev/test_bibdesk_import.py
 """
 
@@ -75,6 +78,56 @@ def test_import_gets_the_pending_key_then_the_generated_one():
         biblio_agent.subprocess.run = real
     assert _key(seen["imported"]).startswith("OstraconPending")
     assert "set cite key of pub to (generated cite key of pub)" in seen["script"]
+
+
+def _agent(tmp_bib, autofile):
+    agent = biblio_agent.BiblioAgent(str(ROOT / "config.yaml"))
+    agent.config["main_bib_file"] = str(tmp_bib)
+    agent.config["autofile_bibdesk"] = autofile
+    agent.config["gemini_type_check"] = False
+    agent._log = lambda *a, **k: None
+    return agent
+
+
+def test_timeout_is_one_line():
+    def fake_run(args, **kw):
+        raise subprocess.TimeoutExpired(args, kw.get("timeout"))
+
+    agent = biblio_agent.BiblioAgent.__new__(biblio_agent.BiblioAgent)
+    real = biblio_agent.subprocess.run
+    biblio_agent.subprocess.run = fake_run
+    try:
+        agent._save_via_bibdesk(ENTRY, "/nonexistent/staging.bib", auto_file=False)
+    except RuntimeError as e:
+        msg = str(e)
+    finally:
+        biblio_agent.subprocess.run = real
+    assert msg == "BibDesk did not answer within 30 s (is a dialog open in BibDesk?)", msg
+
+
+def test_bibdesk_failure_sets_save_error():
+    import tempfile
+    with tempfile.TemporaryDirectory() as d:
+        agent = _agent(Path(d) / "staging.bib", autofile=True)
+
+        def boom(*a, **k):
+            raise RuntimeError("BibDesk did not answer within 30 s")
+        agent._save_via_bibdesk = boom
+        result = biblio_agent.ExtractionResult(entry=ENTRY)
+        assert agent.save_entry(result, "x.webloc") is False
+        assert agent.save_error == "BibDesk import failed: BibDesk did not answer within 30 s"
+
+
+def test_rejected_entry_sets_save_error_and_success_clears_it():
+    import tempfile
+    with tempfile.TemporaryDirectory() as d:
+        agent = _agent(Path(d) / "staging.bib", autofile=False)
+        agent.save_failure = lambda *a, **k: None
+        agent.notify_failure = lambda *a, **k: None
+        assert agent.save_entry(biblio_agent.ExtractionResult(entry="no entry here"), "x.webloc") is False
+        assert agent.save_error, "a rejected entry gave no reason"
+        assert agent.save_entry(biblio_agent.ExtractionResult(entry=ENTRY), "x.webloc") is True
+        assert agent.save_error is None
 
 
 if __name__ == "__main__":
