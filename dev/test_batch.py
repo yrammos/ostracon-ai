@@ -23,7 +23,7 @@ from extraction_result import ExtractionResult  # noqa: E402
 DELAY = 0.2
 
 
-def _agent(workers, fail=(), boom=()):
+def _agent(workers, fail=(), boom=(), unsaved=()):
     agent = biblio_agent.BiblioAgent.__new__(biblio_agent.BiblioAgent)
     agent.config = {"batch_workers": workers, "verbose": False, "model": "m",
                     "interface": {"notifications": False}}
@@ -55,6 +55,10 @@ def _agent(workers, fail=(), boom=()):
 
     def save(result, path):
         assert agent._lock.locked(), "save_entry ran outside the lock"
+        if path.name in unsaved:
+            agent.save_error = "BibDesk import failed: BibDesk did not answer within 30 s"
+            return False
+        agent.save_error = None
         saves.append(path.name)
         return True
 
@@ -109,6 +113,14 @@ def test_failures_and_exceptions_are_counted_not_fatal():
     assert failed["s2.pdf"] == "no entry", failed
     assert failed["s3.pdf"].startswith("RuntimeError"), failed
     assert len(res["success"]) == 3 and "s3.pdf" not in saves
+
+
+def test_a_failed_save_reports_its_reason():
+    agent, log, _, _ = _agent(3, unsaved={"s1.pdf"})
+    res, _ = _run(agent, 3)
+    reason = "save failed: BibDesk import failed: BibDesk did not answer within 30 s"
+    assert dict(res["failed"]) == {"s1.pdf": reason}, res
+    assert f"  - s1.pdf: {reason}" in log, log[-6:]
 
 
 if __name__ == "__main__":

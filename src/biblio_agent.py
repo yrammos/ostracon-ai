@@ -2108,6 +2108,10 @@ end tell'''
                 raise RuntimeError(output or result.stderr.strip())
         except RuntimeError:
             raise
+        except subprocess.TimeoutExpired as e:
+            # str(e) would quote the whole script (#138).
+            raise RuntimeError(f"BibDesk did not answer within {e.timeout:g} s "
+                               "(is a dialog open in BibDesk?)")
         except Exception as e:
             raise RuntimeError(e)
         finally:
@@ -2230,8 +2234,11 @@ end tell'''
 
         The `%` comments still reach the saved file, rendered here from the
         result rather than parsed out of it.
+
+        On False, `self.save_error` says why, for the batch summary (#138).
         """
         pdf_path = Path(pdf_path)
+        self.save_error = None
 
         needs_color = result.needs_color
         # Outermost first: Source, then AMBER, then Sources. Isolating the
@@ -2245,6 +2252,7 @@ end tell'''
         if entry is None:
             rejected = result.entry.strip()
             error_msg = enrich.brace_problem(rejected) or "response is not a BibTeX entry"
+            self.save_error = error_msg
             self.save_failure(rejected, pdf_path.name, error_msg)
             self.notify_failure(pdf_path.name, error_msg)
             return False
@@ -2289,7 +2297,8 @@ end tell'''
                                         auto_file=has_document)
                 return True
             except RuntimeError as e:
-                self._log(f"   ⚠️  BibDesk import failed: {e}", 'warning')
+                self.save_error = f"BibDesk import failed: {e}"
+                self._log(f"   ⚠️  {self.save_error}", 'warning')
                 return False
 
         # Plain-text append: no BibDesk, so no color is possible - but here
@@ -2424,10 +2433,11 @@ end tell'''
                 return 'failed', pdf_path.name, result.error
             with self._lock:   # one writer to the staging file / BibDesk at a time
                 saved = self.save_entry(result, pdf_path)
+                save_error = getattr(self, "save_error", None)
                 if saved and move_files:
                     self.move_to_processed(pdf_path)
             if not saved:
-                return 'failed', pdf_path.name, "save failed"
+                return 'failed', pdf_path.name, f"save failed: {save_error or 'no reason given'}"
             return 'success', pdf_path.name, None
 
         def run(i, hold=True):
@@ -2661,7 +2671,8 @@ def main():
             if not args.no_save:
                 saved = agent.save_entry(result, pdf_path)
                 if not saved:
-                    print(f"Error: failed to save entry for {pdf_path.name}", file=sys.stderr)
+                    print(f"Error: failed to save entry for {pdf_path.name}: "
+                          f"{getattr(agent, 'save_error', None) or 'no reason given'}", file=sys.stderr)
                     sys.exit(1)
             print(clean_entry)
 
