@@ -14,6 +14,7 @@ already produced. A low-confidence match is discarded rather than merged.
 """
 import re
 import difflib
+import unicodedata
 
 # `requests` is imported inside the four lookup functions, not here: only they
 # need it, and dev/eval/select_sample.py imports this module for
@@ -605,6 +606,97 @@ def _exact_match(a, b):
     return norm(a) == norm(b)
 
 
+_LEADING_ARTICLE = re.compile(r'^(?:the|an|a) ')
+
+
+def _identity_norm(text):
+    """Case, accents, punctuation and quotation marks dropped; "&" read as
+    "and"; LaTeX stripped. For same_work() only."""
+    text = unicodedata.normalize('NFKD', strip_latex(text or ''))
+    text = ''.join(c for c in text if not unicodedata.combining(c)).lower()
+    text = re.sub(r'[\W_]+', ' ', text.replace('&', ' and '))
+    return re.sub(r'\s+', ' ', text).strip()
+
+
+def _surnames(names):
+    """Surnames from a BibTeX name list, normalized: "Last, First" gives
+    Last, "First Last" gives Last, a braced corporate name gives all of it."""
+    out = []
+    for part in re.split(r'\s+and\s+', names or ''):
+        part = part.strip()
+        if not part:
+            continue
+        if part.startswith('{') or ',' not in part:
+            last = part if part.startswith('{') else part.split()[-1]
+        else:
+            last = part.split(',')[0]
+        last = _identity_norm(last)
+        if last:
+            out.append(last)
+    return out
+
+
+def same_work(claimed_title, claimed_names, claimed_year, record):
+    """Is a record found by search (Google Scholar's top result, a CrossRef
+    title match) this work? A DOI match needs no such test. (#140)
+
+    Returns (verdict, reason): 'same', 'different' or 'undecidable'. Only
+    'same' may supply a field: a search result locates a record, it does not
+    identify one, and a declined fill leaves the entry for review where a
+    wrong one looks finished.
+
+    The claimed values must be ones read from the source, never inferred.
+    - Title: identical after _identity_norm(), with Title and Subtitle joined
+      and a leading English article dropped. Not containment ("A Theory of
+      Tonal Jazz Harmony" is inside "An annotated theory of tonal jazz
+      harmony", a different work) and not a similarity score, which was
+      tried and dropped (verify_recollection()).
+    - Names: a claimed surname appears among the record's author words.
+    - Year: within one, when both state one.
+    """
+    record = record or {}
+    mine = _LEADING_ARTICLE.sub('', _identity_norm(claimed_title))
+    theirs = _LEADING_ARTICLE.sub('', _identity_norm(record.get('title')))
+    if not mine or not theirs:
+        return 'undecidable', "no title to compare"
+    if mine != theirs:
+        return 'different', "titles differ"
+
+    surnames = _surnames(claimed_names)
+    record_names = f" {_identity_norm(record.get('author'))} "
+    if not surnames or not record_names.strip():
+        return 'undecidable', "no author to compare"
+    if not any(f" {s} " in record_names for s in surnames):
+        return 'different', "no author in common"
+
+    y_mine = re.search(r'\d{4}', claimed_year or '')
+    y_theirs = re.search(r'\d{4}', record.get('date') or '')
+    # A year apart is allowed, as crossref_by_biblio() allows it: online-first
+    # and print dates often differ by one, and title and author already agree.
+    if y_mine and y_theirs and abs(int(y_mine.group(0)) - int(y_theirs.group(0))) > 1:
+        return 'different', f"years differ ({y_mine.group(0)}, {y_theirs.group(0)})"
+    return 'same', "title, author and year agree"
+
+
+def _crossref_record(message):
+    """A CrossRef work as the title/author/date record same_work() reads."""
+    message = message or {}
+    return {'title': (message.get('title') or [''])[0],
+            'author': ' and '.join(crossref_authors(message) + crossref_editors(message)),
+            'date': crossref_date(message)}
+
+
+def _declined(source, record, entry_fields, fields, why):
+    """The log line for a record same_work() turned away: what it would have
+    filled, from which title, and why not."""
+    offers = [f"{f} {record[f]}" for f in sorted(fields)
+              if record.get(f) and not entry_fields.get(f)]
+    found = f"\"{record.get('title') or '?'}\""
+    if offers:
+        return f"{source} offers {', '.join(offers)} from {found}; {why}; not filled"
+    return f"{source}'s top result {found} is not this work ({why}); not used"
+
+
 def crossref_by_doi(doi, mailto=None, timeout=15):
     if not doi:
         return None
@@ -866,7 +958,8 @@ def crossref_date(message):
     return None
 
 
-def gather_enrichment(pdf_text, title, entry_type, fields, crossref_email=None, scrapingdog_api_key=None):
+def gather_enrichment(pdf_text, title, entry_type, fields, crossref_email=None, scrapingdog_api_key=None,
+                      log=None):
     """
     Look up supplementary bibliographic data for an entry with missing
     required/desired fields.
@@ -908,9 +1001,19 @@ def gather_enrichment(pdf_text, title, entry_type, fields, crossref_email=None, 
     if not message and title and gaps & _fillable(CROSSREF_SEARCH, entry_type):
         message, source = (crossref_by_biblio(title, author_surname=author_surname, year=year,
                                               mailto=crossref_email), CROSSREF_SEARCH)
+    names = ' and '.join(fields[f] for f in ('author', 'editor') if fields.get(f))
+    claimed = join_subtitle(title, strip_latex(fields.get('subtitle', '')))
     if message:
         admitted = _admit(_place_container(crossref_fields(message), entry_type),
                           source, entry_type, fields, found)
+        # A title search, unlike a DOI, does not identify the work (#140).
+        if admitted and source == CROSSREF_SEARCH:
+            verdict, why = same_work(claimed, names, year, _crossref_record(message))
+            if verdict != 'same':
+                if log:
+                    log(_declined('CrossRef', dict(_crossref_record(message), **admitted),
+                                  fields, admitted, why))
+                admitted = {}
         for k, v in admitted.items():
             found[k] = v
             field_sources[k] = 'CrossRef'
@@ -925,13 +1028,20 @@ def gather_enrichment(pdf_text, title, entry_type, fields, crossref_email=None, 
         # heuristic can score an unrelated result HIGHER than the correct
         # one (0.65 vs 0.41 for a real case), i.e. it's actively unreliable,
         # not just imprecise - see verify_recollection() for the same fix.
+        # Ranking is not identity, though: same_work() decides whether the top
+        # result may fill anything (#140).
         scholar_query = f"{title} {author_surname}" if author_surname else title
         results = scrapingdog_search(scholar_query, scrapingdog_api_key)
         top = results[0] if results else None
         if top and top.get('id'):
-            admitted = _admit(
-                _place_container(scrapingdog_cite_fields(top['id'], scrapingdog_api_key), entry_type),
-                SCHOLAR, entry_type, fields, found)
+            record = scrapingdog_cite_fields(top['id'], scrapingdog_api_key)
+            admitted = _admit(_place_container(record, entry_type), SCHOLAR, entry_type, fields, found)
+            # Only a record shown to be this work may fill anything (#140).
+            verdict, why = same_work(claimed, names, year, record)
+            if admitted and verdict != 'same':
+                if log:
+                    log(_declined('Google Scholar', dict(record, **admitted), fields, admitted, why))
+                admitted = {}
             for k, v in admitted.items():
                 found[k] = v
                 field_sources[k] = 'Google Scholar'
@@ -1058,6 +1168,8 @@ def verify_recollection(work_title, flagged_fields, entry_fields, year=None,
     than the correct one (0.65 vs 0.41) - so Scholar's own search relevance
     ranking (particularly title+author combined) is trusted directly, taking
     its top result, rather than re-ranked by a heuristic proven unreliable.
+    Taking it is not trusting it: same_work() must find it to be this work,
+    from fields the source states, before it confirms or fills anything (#140).
 
     `confirmed`, if given (a set), learns which fields a found record states
     exactly as the entry does: confirmed, so no longer inferred.
@@ -1111,18 +1223,23 @@ def verify_recollection(work_title, flagged_fields, entry_fields, year=None,
         log("No work-level title available - skipping CrossRef")
         message = None
 
+    # Identity from what the source states, never from a flagged field: a
+    # guess must not vouch for the record that checks it (#140).
+    names = ' and '.join(entry_fields[f] for f in ('author', 'editor')
+                         if f not in flagged_fields and entry_fields.get(f))
+    claimed_year = None if 'date' in flagged_fields else year
+
     # A CrossRef record matched on title alone may be a different work. It
-    # may REPLACE a recollected value (below) only when its identity is
-    # confirmed beyond the title: the entry's own DOI, or an author surname
-    # the source itself gave (an author the audit flagged cannot vouch).
-    identity_confirmed = False
+    # may REPLACE a recollected value (below), or FILL a missing one, only
+    # when it is shown to be this work: the entry's own DOI, or same_work().
+    identity_confirmed, why = False, None
     if message:
         doi = (entry_fields.get('doi') or '').strip().lower()
         if doi and doi == (message.get('DOI') or '').strip().lower():
             identity_confirmed = True
-        elif 'author' not in flagged_fields and entry_fields.get('author'):
-            surname = strip_latex(entry_fields['author']).split(' and ')[0].split(',')[0].strip()
-            identity_confirmed = bool(surname) and bool(message.get('author')) and _author_matches(message, surname)
+        else:
+            verdict, why = same_work(work_title, names, claimed_year, _crossref_record(message))
+            identity_confirmed = verdict == 'same'
 
     if message:
         source = 'CrossRef'
@@ -1152,6 +1269,12 @@ def verify_recollection(work_title, flagged_fields, entry_fields, year=None,
             log(f"Google Scholar returned {len(results)} result(s)")
             top = results[0] if results else None
             scholar_fields = scrapingdog_cite_fields(top['id'], scrapingdog_api_key) if top and top.get('id') else {}
+            declined = False
+            if scholar_fields:
+                verdict, why = same_work(work_title, names, claimed_year, scholar_fields)
+                if verdict != 'same':
+                    log(_declined('Google Scholar', scholar_fields, entry_fields, _CONTAINER_FIELDS, why))
+                    scholar_fields, declined = {}, True
             if scholar_fields:
                 source = 'Google Scholar'
                 log(f"Google Scholar Cite match: \"{scholar_fields.get('title', '?')}\"")
@@ -1165,7 +1288,7 @@ def verify_recollection(work_title, flagged_fields, entry_fields, year=None,
                 # Note: editor/series/location are not reliably present in
                 # Scholar's APA citation strings - only CrossRef supplies
                 # those with any regularity.
-            elif top:
+            elif top and not declined:
                 log("Google Scholar: top result had no usable Cite data")
 
     if not any(verified_lists.values()) and not any(verified.values()):
@@ -1241,6 +1364,10 @@ def verify_recollection(work_title, flagged_fields, entry_fields, year=None,
             value = verified.get(field)
             if value:
                 additions[field] = value
+    if additions and source == 'CrossRef' and not identity_confirmed:
+        log(_declined('CrossRef', dict(additions, title=verified.get('title')), entry_fields,
+                      additions, why))
+        additions = {}
     # `provenance`, if given, learns which record each addition came from, so
     # a later, stronger source can outrank a Google Scholar fill.
     if provenance is not None:

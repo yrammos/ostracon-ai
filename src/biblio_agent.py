@@ -1680,6 +1680,7 @@ Journaltitle), Langid, and the bookkeeping fields as they are."""
             content.text, title, entry_type, fields,
             crossref_email=self.config.get('crossref_email'),
             scrapingdog_api_key=self.config.get('scrapingdog_api_key'),
+            log=lambda msg: self._log(f"     {msg}", 'dim'),
         )
         if not found:
             self._log(f"   ⚠️  Missing fields not found via CrossRef/Scholar: {', '.join(required + desired)}", 'warning')
@@ -1954,7 +1955,7 @@ BibLaTeX entry, with no additional commentary."""
                 self._log(f"   Replaced recollected value(s) with CrossRef's: {', '.join(replaced)}", 'info')
 
         for field, value in additions.items():
-            self._log(f"   Filled '{field}' from a verified work-level record", 'info')
+            self._log(f"   Filled '{field}' from {provenance.get(field, 'a work-level record')}", 'info')
             entry_text = enrich.add_field(entry_text, field, value)
 
         # Inferred: every field the audit named that no record confirmed or

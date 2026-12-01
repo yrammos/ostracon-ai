@@ -333,8 +333,11 @@ def test_lookups_start_only_for_what_they_can_fill():
 def test_scholar_supplies_only_what_it_may():
     # Scholar's Cite fields carry a publisher for articles too; Chicago
     # articles take none, the same rule CrossRef's publisher already obeyed.
-    found = _gather_with("article", {"title": "T", "journaltitle": "J"},
-                         scholar={"volume": "3", "pages": "1-9", "publisher": "PLoS", "title": "X"})
+    # The record is this work (same title and author), so that only
+    # _fillable() is under test here, not same_work() (#140).
+    found = _gather_with("article", {"title": "T", "author": "Doe, Jane", "journaltitle": "J"},
+                         scholar={"volume": "3", "pages": "1-9", "publisher": "PLoS", "title": "T",
+                                  "author": "Doe, Jane"})
     assert found == {"volume": "3", "pages": "1-9"}, found
     return True
 
@@ -376,8 +379,11 @@ def test_crossref_container_is_a_booktitle_for_a_chapter():
 def test_container_not_filled_without_an_identifying_record():
     # A title search can land on the wrong work, and Scholar has no DOI at
     # all: neither may supply a chapter's container, under either name. The
-    # rest of what they found still comes through.
-    found = _gather_with("incollection", {"title": "Glossary"}, search_record=CHAPTER_RECORD)
+    # rest of what they found still comes through - from a record shown to be
+    # this work (#140), as the one here is by its title and author.
+    same = dict(CHAPTER_RECORD, title=["Glossary"], author=[{"family": "Doe", "given": "Jane"}])
+    found = _gather_with("incollection", {"title": "Glossary", "author": "Doe, Jane"},
+                         search_record=same)
     assert "booktitle" not in found and "journaltitle" not in found, found
     assert found.get("pages") == "579-581", found
 
