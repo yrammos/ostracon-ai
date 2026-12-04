@@ -82,7 +82,7 @@ Condensed reference for the notes-and-bibliography variant. Source: biblatex-chi
 
 ### Online and Audiovisual
 
-**@Online** — A website, blog, or other online resource with no print counterpart. Key fields: `author`, `title`, `date`, `url`, `urldate`, `organization`.
+**@Online** — Web media that resembles no printed form: websites and web pages, social-media posts, forum and mailing-list posts, online video. Not a blog post (`@Article`; see below) and not a document file posted by its author (`@Unpublished`). Key fields: `author`, `title`, `date`, `url`, `urldate`, `organization`.
 
 **@Audio** — An audio recording (non-musical, e.g. podcasts, radio programmes, spoken word). Key fields: `author`/`editor`, `title`, `publisher`/`organization`, `date`, `type`.
 
@@ -258,7 +258,7 @@ Do **not** populate: `isbn`, `issn`, `keywords`. `url`/`urldate` are populated f
 
 ## Choosing @Online vs. a Print-Equivalent Type
 
-Per the package doc's Table 1 ("Online materials and notes & bibliography entry types"): for an online edition of traditionally published matter, **use the same entry type you would choose from a printed source** (`@Book`, `@Article`, etc.), not `@Online` - `@Online` is reserved for material that "does not have (and never had) a printed counterpart." A `.webloc` bookmark to, say, a publisher's book landing page is still a `@Book`; only genuinely online-native material (a blog post, a social-media post, a website with no print analogue) is `@Online`. Entry type follows the nature of the work, not how it was sourced (PDF vs. `.webloc`).
+Table 1 of the package documentation ("Online materials and notes & bibliography entry types") maps each kind of online material to an entry type. An online edition of a printed work takes the printed work's type (`@Book`, `@Article`, etc.). For a work "analogous to a traditionally printed work but [which] does not have (and never had) a printed counterpart" (CMS 14.206), the manual makes `@Online` a matter of editorial discretion. This project uses that discretion in favor of the printed form's type, judged by resemblance (see `extraction-rules.md`). A blog post is therefore an `@Article` with `Entrysubtype = {magazine}` and `Location = {blog}` (table 1; CMS 14.208), and `@Online` is left to web media that resembles no printed form: websites and web pages, social-media posts, forum and mailing-list posts, online video. A `.webloc` bookmark to a publisher's book landing page is still a `@Book`. The type follows the nature of the work, not how it was sourced (PDF or `.webloc`).
 
 ---
 
