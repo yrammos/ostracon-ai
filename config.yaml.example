@@ -66,13 +66,15 @@ ocr_engine: auto
 # ocr_threshold, or it could never fire. Set to 0 to disable.
 thin_yield_threshold: 400
 max_tokens: 4000 # Maximum tokens for Claude response
-model: "claude-sonnet-4-6" # Claude model to use
+# Claude model: "opus", "sonnet" or "haiku" for the latest version of each
+# (listed in src/models.py), or a full ID such as "claude-sonnet-5-6" to pin one.
+model: "sonnet"
 
-# Optional: output_config.effort (low/medium/high/xhigh/max) for every call.
-# Models that always think (Sonnet 5.5, Opus 5.5) count thinking tokens
-# against max_tokens, so setting effort also raises every call's limit to
-# thinking_max_tokens. A reply cut off at the limit fails loudly.
-# effort: "medium"
+# How much Claude thinks (low/medium/high/xhigh/max), for every call. The latest
+# models count thinking against max_tokens, so every call's limit is also raised
+# to thinking_max_tokens. A reply cut off at the limit fails loudly. null sends
+# no effort and leaves the limits alone, for models older than Sonnet 5.
+effort: "medium"
 
 # Send an entry without Langid to review (amber), for libraries that record
 # the language of every entry.
@@ -91,7 +93,7 @@ validate_entries: true
 # reference-work source (Grove, the Stanford Encyclopedia, Wikipedia) and
 # react in time to change a dropdown: drop the file in the subfolder instead.
 # See the operator note in CLAUDE.md.
-careful_model: "claude-opus-5"
+careful_model: "opus"
 
 # Sources processed at once in a batch (--all, the Quick Action). 1 = one at a
 # time. The first source always runs alone, to write the prompt cache.
@@ -186,8 +188,8 @@ interface:
   # are per-model and coexist, so a run that alternates pays one cache write
   # per model, not one per switch. See the README's Cost Estimate section.
   window_models:
-    - "claude-sonnet-4-6"
-    - "claude-opus-5"
+    - "sonnet"
+    - "opus"
   notifications: false  # Send macOS notifications (batch progress updates and validation failures)
 
 # BibDesk integration

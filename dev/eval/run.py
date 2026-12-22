@@ -4,8 +4,8 @@ Evaluation harness: run the extraction pipeline over dev/eval/sample/ and
 score the result against dev/eval/expected.bib, field by field.
 
     python3 dev/eval/run.py                       # score the real sample
-    python3 dev/eval/run.py --model claude-opus-5  # score with a different model
-    python3 dev/eval/run.py --model claude-opus-5-5 --effort medium
+    python3 dev/eval/run.py --model opus           # score with a different model
+    python3 dev/eval/run.py --model opus --effort high
     python3 dev/eval/run.py --rescore              # re-score dev/eval/last-run/, no API call
 
 Every produced entry is saved to dev/eval/last-run/<citekey>.bib as it's
@@ -340,13 +340,14 @@ def main(argv=None):
             return load_last_run(args.last_run_dir, citekey)
     else:
         sys.path.insert(0, str(ROOT / 'src'))
+        import models  # noqa: E402
         import biblio_agent  # noqa: E402 - imported here, not at module load, so
         # test_eval.py (and --rescore above) can drive evaluate() directly
         # without needing a config.yaml or the anthropic package at all.
 
         agent = biblio_agent.BiblioAgent(args.config)
         if args.model:
-            agent.config['model'] = args.model
+            agent.config['model'] = models.resolve(args.model)
         if args.effort:
             agent.config['effort'] = args.effort
         # An eval run has no one at the keyboard to answer the OCR-language

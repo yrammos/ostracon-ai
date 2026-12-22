@@ -28,6 +28,7 @@ import type_fields
 import house_style
 import bib_audit
 import library_match
+import models
 import repairs
 from api_keys import resolve_api_keys
 
@@ -64,9 +65,6 @@ def glob_input_files(folder):
     )
 
 
-# Model used for sources placed in pdf-in/careful/ when config.yaml sets no
-# careful_model of its own - see the reference-work operator note in CLAUDE.md.
-
 import os
 
 # The generic extraction rules, used when config.yaml names no rules_file.
@@ -77,7 +75,8 @@ DEFAULT_RULES_FILE = "./prompt-context/extraction-rules.md"
 # from this location when a file exists there. Never shipped with the repository.
 DEFAULT_HOUSE_STYLE_FILE = (Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
                             / "ostracon-ai" / "house-style.md")
-DEFAULT_CAREFUL_MODEL = "claude-opus-5"
+# output_config.effort when config.yaml sets none (`effort: null` sends none).
+DEFAULT_EFFORT = "medium"
 
 
 def glob_batch_files(folder):
@@ -368,7 +367,7 @@ class BiblioAgent:
     def _create(self, call, max_tokens, **kwargs):
         """messages.create() for every pipeline call.
 
-        - `effort` (config, optional) is sent as output_config.effort, and
+        - `effort` (config, default medium) is sent as output_config.effort, and
           raises the token limit to `thinking_max_tokens` (default 16000):
           models that always think count thinking tokens against max_tokens,
           so the old limits (4000; 600 for the audit) can leave no room for
@@ -453,6 +452,8 @@ class BiblioAgent:
             print("config: claude_md_file is no longer read; the extraction rules are "
                   f"rules_file (default {DEFAULT_RULES_FILE})", file=sys.stderr)
         config.setdefault('rules_file', DEFAULT_RULES_FILE)
+        models.resolve_config(config)
+        config.setdefault('effort', DEFAULT_EFFORT)
         # The window now waits for Start with no timeout.
         if 'window_start_delay' in config or 'window_start_delay' in (config.get('interface') or {}):
             print("config: window_start_delay is no longer read; the window waits for Start",
@@ -2509,7 +2510,7 @@ end tell'''
             # regardless of the dropdown above - the point of the folder is
             # to not depend on the operator noticing and reacting in time.
             is_careful = pdf_path.resolve().parent == careful_dir
-            model_for_file = self.config.get('careful_model', DEFAULT_CAREFUL_MODEL) if is_careful else None
+            model_for_file = self.config['careful_model'] if is_careful else None
 
             self.notify_progress(f"[{i}/{total}] {pdf_path.name}", subtitle="Extracting bibliography")
             result = self.extract_bibtex(pdf_path, batch_info=(i, total), model_override=model_for_file)
@@ -2673,7 +2674,7 @@ def main():
     )
     parser.add_argument(
         '--model',
-        help='Claude model to use (overrides config), e.g. claude-opus-5'
+        help='Claude model to use (overrides config): opus, sonnet, haiku, or a full model ID'
     )
     parser.add_argument(
         '--no-save',
@@ -2717,7 +2718,7 @@ def main():
         if args.output:
             agent.config['main_bib_file'] = args.output
         if args.model:
-            agent.config['model'] = args.model
+            agent.config['model'] = models.resolve(args.model)
         if args.quiet:
             agent.config['verbose'] = False
 

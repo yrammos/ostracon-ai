@@ -23,6 +23,7 @@ sys.path.insert(0, str(ROOT / "dev"))
 import biblio_agent  # noqa: E402
 import claude_search  # noqa: E402
 import estimate_cost  # noqa: E402
+import models  # noqa: E402
 import extract_pages  # noqa: E402
 import gemini_search  # noqa: E402
 
@@ -76,7 +77,7 @@ def test_type_search_caps_searches_and_chooses_without_tools():
     (c1, k1), (c2, k2) = create.calls
     assert c1 == "type-search" and k1["tools"] == [claude_search.TOOL], k1
     assert claude_search.TOOL["max_uses"] == claude_search.MAX_USES == 2
-    assert k1["model"] == "claude-haiku-5-5"
+    assert k1["model"] == models.LATEST["haiku"]
     assert c2 == "type-choice" and "tools" not in k2, k2
     # The search results go back unchanged, encrypted_content included.
     assert any(b.get("content", [{}])[0].get("encrypted_content") == "ENC"
@@ -130,7 +131,7 @@ def test_searches_are_recorded_and_priced():
     agent = biblio_agent.BiblioAgent(str(ROOT / "config.yaml"))
     agent.client = type("C", (), {"messages": type("Ms", (), {"create": lambda self, **k: SEARCHED})()})()
     agent.usage = []
-    agent._create("type-search", 100, model="claude-haiku-5-5", messages=[])
+    agent._create("type-search", 100, model=models.LATEST["haiku"], messages=[])
     assert agent.usage[-1]["web_searches"] == 1, agent.usage
     rec = dict(agent.usage[-1], input=0, output=0)
     assert abs(estimate_cost.usage_cost([rec]) - 0.01) < 1e-9

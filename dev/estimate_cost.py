@@ -11,7 +11,7 @@ their tokens with the API's own tokenizer, and prints the current numbers.
 Usage:
     python3 dev/estimate_cost.py                 # summary for the configured model
     python3 dev/estimate_cost.py --markdown      # paste-ready tables for the README
-    python3 dev/estimate_cost.py --model claude-opus-5    # price a different model
+    python3 dev/estimate_cost.py --model opus             # price a different model
     python3 dev/estimate_cost.py --no-api        # rough estimate, no network/key
 
 Token counting uses /v1/messages/count_tokens, which is free and consumes no
@@ -29,21 +29,24 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
 import biblio_agent as ba
+import models
 
 # USD per 1M tokens, (input, output[, cache read]). Update from
 # https://platform.claude.com/docs/en/pricing - there is no pricing API to read
 # these from, so this table is the one thing here that must be maintained by hand.
 # The optional third value overrides CACHE_READ x input where a model's cache-read
-# price is not the usual tenth of its input price.
+# price is not the usual tenth of its input price. Read 2026-12-22.
 PRICING = {
+    'claude-opus-5-6':    (4.00, 20.00, 0.20),
+    'claude-sonnet-5-6':  (2.00, 10.00, 0.10),
     'claude-fable-5':    (10.00, 50.00),
     'claude-opus-5-5':    (4.00, 20.00, 0.20),
-    'claude-sonnet-5-5':  (2.00, 10.00, 0.20),
+    'claude-sonnet-5-5':  (2.00, 10.00, 0.10),
     'claude-opus-5':      (5.00, 25.00),
     'claude-opus-4-8':    (5.00, 25.00),
     'claude-opus-4-7':    (5.00, 25.00),
     'claude-opus-4-6':    (5.00, 25.00),
-    'claude-sonnet-5':    (3.00, 15.00),   # $2/$10 introductory through 2026-08-31
+    'claude-sonnet-5':    (2.00, 10.00),
     'claude-sonnet-4-6':  (3.00, 15.00),
     'claude-haiku-4-5':   (1.00,  5.00),
     'claude-haiku-5-5':   (0.10,  0.50),   # prompts up to 100K tokens
@@ -288,7 +291,7 @@ def main():
     # model with the configured model's token counts, which understates
     # Opus 4.7+ (a larger tokenizer) by roughly a quarter.
     if args.model:
-        agent.config['model'] = args.model
+        agent.config['model'] = models.resolve(args.model)
     tokens = measure(agent, build_counter(agent, use_api=not args.no_api))
     report(tokens, agent.config['model'], args.markdown)
 
