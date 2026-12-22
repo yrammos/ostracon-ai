@@ -43,8 +43,9 @@ or unmapped.
 
 A live run also prints the tokens and **measured** cost of its API calls
 (first source, which pays the prompt-cache write, apart from the mean of the
-rest), and `--json` stores each source's per-call usage under `usage`.
-Prices come from `PRICING` in `dev/estimate_cost.py`.
+rest) and the ID of each model used; `--json` stores each source's per-call
+usage, model ID included, under `usage`. Prices come from `PRICING` in
+`dev/estimate_cost.py`; a model missing there gives "cost unknown".
 
 ## How it fits together
 

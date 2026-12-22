@@ -77,7 +77,7 @@ def test_type_search_caps_searches_and_chooses_with_the_tool_off():
     (c1, k1), (c2, k2) = create.calls
     assert c1 == "type-search" and k1["tools"] == [claude_search.TOOL], k1
     assert claude_search.TOOL["max_uses"] == claude_search.MAX_USES == 2
-    assert k1["model"] == models.LATEST["haiku"]
+    assert k1["model"] == k2["model"] == "haiku"   # a name, for _create to resolve
     # The same tools as the search (the prefix check compares them), turned off.
     assert c2 == "type-choice" and k2["tools"] == k1["tools"], k2
     assert k2["tool_choice"] == {"type": "none"}, k2
@@ -135,7 +135,8 @@ def test_searches_are_recorded_and_priced():
     agent = biblio_agent.BiblioAgent(str(ROOT / "config.yaml"))
     agent.client = type("C", (), {"messages": type("Ms", (), {"create": lambda self, **k: SEARCHED})()})()
     agent.usage = []
-    agent._create("type-search", 100, model=models.LATEST["haiku"], messages=[])
+    agent._create("type-search", 100, model="haiku", messages=[])
+    assert agent.usage[-1]["model"] == models.KNOWN_GOOD["haiku"], agent.usage   # the stub has no Models API
     assert agent.usage[-1]["web_searches"] == 1, agent.usage
     rec = dict(agent.usage[-1], input=0, output=0)
     assert abs(estimate_cost.usage_cost([rec]) - 0.01) < 1e-9

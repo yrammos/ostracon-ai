@@ -249,10 +249,12 @@ def format_usage(usage, ttl) -> str:
     """Token totals and measured cost from BiblioAgent.usage records, keyed by
     citekey in run order. The first source pays the prompt-cache write, so it
     is reported apart from the mean of the rest."""
-    from estimate_cost import usage_cost
+    from estimate_cost import rates, usage_cost
 
     keys = list(usage)
     costs = [usage_cost(usage[k], ttl) for k in keys]
+    by_model = collections.Counter(r['model'] for k in keys for r in usage[k])
+    unpriced = [m for m in by_model if rates(m) is None]
     sums = {f: sum(r[f] for k in keys for r in usage[k])
             for f in ('input', 'output', 'cache_write', 'cache_read')}
     calls = sum(len(usage[k]) for k in keys)
@@ -260,7 +262,14 @@ def format_usage(usage, ttl) -> str:
     lines = [
         "",
         f"Usage ({calls} API calls over {len(keys)} sources, cache TTL {ttl}):",
+        "  models: " + ", ".join(f"{m} ({n} calls)" for m, n in by_model.most_common()),
         "  tokens: " + ", ".join(f"{f} {n:,}" for f, n in sums.items()),
+    ]
+    if unpriced:
+        return "\n".join(lines + [
+            f"  web searches: {searches} (Claude's tool, $0.01 each)",
+            f"  cost unknown: no price for {', '.join(unpriced)} in dev/estimate_cost.py"])
+    lines += [
         f"  web searches: {searches} (Claude's tool, $0.01 each, included below)",
         f"  measured cost: ${sum(costs):.2f} total",
     ]
@@ -302,7 +311,8 @@ def main(argv=None):
     parser.add_argument('--budget', type=float,
                          help='Stop before the next source once the measured cost (Claude, '
                               'web searches included, plus Gemini tokens) reaches this many '
-                              'USD. One source can take the total past it. Saved outputs '
+                              'USD. One source can take the total past it. A model without '
+                              'a price counts at the highest rates on record. Saved outputs '
                               'can be scored afterwards with --rescore')
     parser.add_argument('--only',
                          help='Comma-separated citekeys: extract/score only these manifest '
@@ -340,14 +350,13 @@ def main(argv=None):
             return load_last_run(args.last_run_dir, citekey)
     else:
         sys.path.insert(0, str(ROOT / 'src'))
-        import models  # noqa: E402
         import biblio_agent  # noqa: E402 - imported here, not at module load, so
         # test_eval.py (and --rescore above) can drive evaluate() directly
         # without needing a config.yaml or the anthropic package at all.
 
         agent = biblio_agent.BiblioAgent(args.config)
         if args.model:
-            agent.config['model'] = models.resolve(args.model)
+            agent.config['model'] = args.model
         if args.effort:
             agent.config['effort'] = args.effort
         # An eval run has no one at the keyboard to answer the OCR-language
@@ -358,9 +367,9 @@ def main(argv=None):
 
         def run_one(citekey, source):
             if args.budget is not None:
-                from estimate_cost import usage_cost
+                from estimate_cost import dearest_rates, usage_cost
                 ttl = agent.config.get('cache_ttl') or '5m'
-                spent = sum(usage_cost(u, ttl) for u in usage.values()) + sum(
+                spent = sum(usage_cost(u, ttl, dearest_rates()) for u in usage.values()) + sum(
                     gemini_cost(json.loads(p.read_text(encoding='utf-8')).get('usage') or [])
                     for k in usage if (p := Path(args.last_run_dir) / f"{k}.gemini.json").exists())
                 if spent >= args.budget:

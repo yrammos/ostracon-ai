@@ -66,8 +66,8 @@ ocr_engine: auto
 # ocr_threshold, or it could never fire. Set to 0 to disable.
 thin_yield_threshold: 400
 max_tokens: 4000 # Maximum tokens for Claude response
-# Claude model: "opus", "sonnet" or "haiku" for the latest version of each
-# (listed in src/models.py), or a full ID such as "claude-sonnet-5-6" to pin one.
+# Claude model: "opus", "sonnet" or "haiku" for the newest version of each,
+# looked up at run time, or a full ID such as "claude-sonnet-5-6" to pin one.
 model: "sonnet"
 
 # How much Claude thinks (low/medium/high/xhigh/max), for every call. The latest

@@ -14,7 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from datetime import datetime
 import yaml
-from anthropic import Anthropic
+from anthropic import Anthropic, BadRequestError
 
 import extract_pages
 from extract_pages import extract_pdf
@@ -375,18 +375,32 @@ class BiblioAgent:
         - A reply cut off at the limit, or refused, raises instead of being
           passed on: its text is partial or empty, and downstream code would
           otherwise treat it as an answer.
+        - A model name is resolved here (models.resolve). If the model found for
+          it returns a 400, the call is retried once on the known-good ID; a
+          full ID is never replaced.
         - Usage is appended to self.usage whatever the outcome.
         """
         effort = self.config.get('effort')
         if effort:
             kwargs['output_config'] = {'effort': effort}
             max_tokens = max(max_tokens, int(self.config.get('thinking_max_tokens', 16000)))
-        message = self.client.messages.create(max_tokens=max_tokens, **kwargs)
+        model = kwargs['model']
+        kwargs['model'] = models.resolve(model, self.client, self._log)
+        try:
+            message = self.client.messages.create(max_tokens=max_tokens, **kwargs)
+        except BadRequestError as e:
+            known_good = models.fall_back(model, kwargs['model'])
+            if not known_good:
+                raise
+            self._log(f"   ⚠️  {kwargs['model']} returned a 400 on {call} ({str(e)[:200]}); "
+                      f"using {known_good} for {model} from now on", 'warning')
+            kwargs['model'] = known_good
+            message = self.client.messages.create(max_tokens=max_tokens, **kwargs)
 
         usage = getattr(message, 'usage', None)
         self.usage.append({
             'call': call,
-            'model': kwargs.get('model'),
+            'model': kwargs['model'],   # the ID sent, not the name
             'input': getattr(usage, 'input_tokens', 0) or 0,
             'output': getattr(usage, 'output_tokens', 0) or 0,
             'cache_write': getattr(usage, 'cache_creation_input_tokens', 0) or 0,
@@ -452,7 +466,7 @@ class BiblioAgent:
             print("config: claude_md_file is no longer read; the extraction rules are "
                   f"rules_file (default {DEFAULT_RULES_FILE})", file=sys.stderr)
         config.setdefault('rules_file', DEFAULT_RULES_FILE)
-        models.resolve_config(config)
+        models.normalize_config(config)
         config.setdefault('effort', DEFAULT_EFFORT)
         # The window now waits for Start with no timeout.
         if 'window_start_delay' in config or 'window_start_delay' in (config.get('interface') or {}):
@@ -2718,7 +2732,7 @@ def main():
         if args.output:
             agent.config['main_bib_file'] = args.output
         if args.model:
-            agent.config['model'] = models.resolve(args.model)
+            agent.config['model'] = models.canonical(args.model)
         if args.quiet:
             agent.config['verbose'] = False
 

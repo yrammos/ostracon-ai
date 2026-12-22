@@ -136,24 +136,30 @@ def measure(agent, count):
 
 
 def rates(model):
-    """(input, output, cache read) in USD per token."""
+    """(input, output, cache read) in USD per token, or None without a price."""
     if model not in PRICING:
-        raise SystemExit(
-            f"No pricing on record for {model!r}.\n"
-            f"Known: {', '.join(sorted(PRICING))}\n"
-            "Add it to PRICING (see https://platform.claude.com/docs/en/pricing)."
-        )
+        return None
     rate_in, rate_out, *read = PRICING[model]
     rate_read = read[0] if read else rate_in * CACHE_READ
     return rate_in / 1e6, rate_out / 1e6, rate_read / 1e6
 
 
-def usage_cost(records, ttl='1h'):
+def dearest_rates():
+    """The highest rates on record, to stand in for an unknown price."""
+    return max(rates(m) for m in PRICING)
+
+
+def usage_cost(records, ttl='1h', unpriced=None):
     """Measured cost in USD of BiblioAgent.usage records (see _create()).
-    Cache writes are priced at the `ttl` tier the run was configured with."""
+    Cache writes are priced at the `ttl` tier the run was configured with.
+    A model without a price takes the `unpriced` rates; without those, the
+    cost is unknown: None."""
     total = 0.0
     for r in records:
-        rate_in, rate_out, rate_read = rates(r['model'])
+        found = rates(r['model']) or unpriced
+        if found is None:
+            return None
+        rate_in, rate_out, rate_read = found
         total += (r['input'] * rate_in + r['output'] * rate_out
                   + r['cache_write'] * rate_in * CACHE_WRITE[ttl]
                   + r['cache_read'] * rate_read
@@ -202,9 +208,11 @@ def run_total(costs, files, warm):
 
 
 def report(tokens, model, markdown):
-    short, long_ = price(tokens, model, '5m'), price(tokens, model, '1h')
+    priced = rates(model) is not None
+    if priced:
+        short, long_ = price(tokens, model, '5m'), price(tokens, model, '1h')
 
-    if markdown:
+    if markdown and priced:
         print(f"The static prefix measures **{tokens['static']:,} tokens**"
               f" ({tokens['static_chars']:,} chars). Writing it costs"
               f" ${short['write']:.2f}; every later call in the same run reads it"
@@ -226,7 +234,9 @@ def report(tokens, model, markdown):
             print(f"| {label} | ${s:.2f} | ${l:.2f} |")
         return
 
-    print(f"model: {model}   (${PRICING[model][0]:.2f}/${PRICING[model][1]:.2f} per 1M in/out)\n")
+    print(f"model: {model}   " + (
+        f"(${PRICING[model][0]:.2f}/${PRICING[model][1]:.2f} per 1M in/out)\n" if priced
+        else "(cost unknown: no price in PRICING, see https://platform.claude.com/docs/en/pricing)\n"))
     print(f"STATIC PREFIX  {tokens['static']:>8,} tokens"
           f"   ({tokens['static_chars']:,} chars,"
           f" {tokens['static_chars']/max(tokens['static'],1):.2f} chars/token)")
@@ -234,6 +244,9 @@ def report(tokens, model, markdown):
         print(f"    {label[:38]:<40}{n:>8,}")
     print(f"\nDYNAMIC        extraction {tokens['extraction']:>6,} |"
           f" audit {tokens['audit']:>5,} | merge {tokens['merge']:>5,} tokens")
+
+    if not priced:
+        return
 
     print(f"\nCACHE          write 5m ${short['write']:.4f}"
           f"   write 1h ${long_['write']:.4f}"
@@ -290,8 +303,8 @@ def main():
     # Count with the priced model's own tokenizer: --model used to price a
     # model with the configured model's token counts, which understates
     # Opus 4.7+ (a larger tokenizer) by roughly a quarter.
-    if args.model:
-        agent.config['model'] = models.resolve(args.model)
+    agent.config['model'] = models.resolve(args.model or agent.config['model'],
+                                           None if args.no_api else agent.client)
     tokens = measure(agent, build_counter(agent, use_api=not args.no_api))
     report(tokens, agent.config['model'], args.markdown)
 

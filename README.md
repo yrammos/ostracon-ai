@@ -164,7 +164,7 @@ gemini_api_key_command: "security find-generic-password -s ostracon-gemini-api-k
 | `library_exemplars` | `false` | Show Claude up to three library entries as models of form. |
 | `library_match` | `true` | Report duplicates; an item and its container inherit each other's fields from the library. |
 | `max_tokens` | `4000` | Ceiling per response when `effort` is `null`. |
-| `model` | `sonnet` | Claude model. `opus`, `sonnet` and `haiku` mean the latest version of each, listed in `src/models.py`; a full ID such as `claude-sonnet-5-6` pins one. |
+| `model` | `sonnet` | Claude model. `opus`, `sonnet` and `haiku` mean the newest version of each, looked up through the Models API at the first call of a run; if the lookup fails, or the new model rejects a request (400), the known-good version in `src/models.py` is used, with a warning. A full ID such as `claude-sonnet-5-6` pins one. |
 | `ocr_engine` | `auto` | Who OCRs a scanned PDF: `auto` (Google Document AI through ocrdoc when `ocrdoc_path` and `ocrdoc_python` are set and its setup check passes, else Tesseract), `google` (an error when ocrdoc is unusable), or `tesseract`. A failed or thin Google reading is logged and handed to Tesseract. See Cost. |
 | `ocrdoc_path` | — | The ocrdoc checkout. Unset: Tesseract only. |
 | `ocrdoc_python` | — | The Python interpreter of ocrdoc's environment, whatever manages it (micromamba, poetry, uv, venv). ocrdoc runs under it directly. |
@@ -236,7 +236,8 @@ python3 src/biblio_agent.py entry.webloc --model opus
 
 Measured on 168 sources on 2026-11-04 (`claude-sonnet-4-6`, `gemini_type_check`
 on); the pipeline has changed since. `python3 dev/estimate_cost.py` prices the
-current prompt per model.
+current prompt per model; for a model whose price it does not have, it prints
+tokens and "cost unknown".
 
 | Service                       | First source in a run | Each later source |
 | ----------------------------- | --------------------- | ----------------- |
@@ -363,7 +364,7 @@ ostracon-ai/
 │   ├── type_fields.py      # The fields each type takes, from the biblatex manual
 │   ├── enrich.py           # CrossRef/Scholar lookups and reconciliation
 │   ├── library_match.py    # Duplicates, a chapter's book fields, exemplars
-│   ├── models.py           # The latest version of each Claude model name
+│   ├── models.py           # Claude model names, resolved to the newest version
 │   ├── house_style.py      # Normalizer rules and library spellings
 │   ├── repairs.py          # The cleanup spec's mechanical repairs
 │   ├── bib_audit.py        # Shared .bib scanner and rule predicates (dev/ links here)

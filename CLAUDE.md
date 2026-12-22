@@ -46,14 +46,24 @@ records the design; the entry-level history lives outside the repository.
 ### Model versions
 
 Always use the latest version of each model name: Opus, Sonnet, Haiku. No
-evaluation run is needed first. On a release:
+evaluation run is needed first, and a release needs no edit: `src/models.py`
+asks the Models API for the newest active model of each line, once per process,
+on the first call. A full ID stays pinned.
 
-1. Change its ID in `src/models.py`, the only place that names current versions.
-2. Add its price to `PRICING` in `dev/estimate_cost.py`.
-3. Read its migration guide for request changes that affect `_create()` or
-   `src/claude_search.py`.
+- **Known-good IDs** (`KNOWN_GOOD` in `src/models.py`) serve when the lookup
+  fails. `_create()` also falls back to them, for the rest of the process, when a
+  looked-up model returns a 400. Both cases log a warning.
+- After a fallback on a 400, read the new model's migration guide for request
+  changes that affect `_create()` or `src/claude_search.py`; once they are made,
+  move its known-good ID up.
+- A model missing from `PRICING` in `dev/estimate_cost.py` is reported as "cost
+  unknown"; add its price there. `run.py --budget` counts it at the highest
+  rates on record.
+- Pass names around, not IDs: only `_create()` and `dev/estimate_cost.py`
+  resolve them.
 
-Baselines and measurements keep the full ID of the model that produced them.
+Baselines and measurements give the full ID of the model that produced them:
+`run.py` prints it, and `--json` records it per call.
 
 ### Operator note: model choice for reference works
 

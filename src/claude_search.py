@@ -26,9 +26,8 @@ import json
 import re
 
 import gemini_search
-import models
 
-MODEL = models.LATEST['haiku']
+MODEL = "haiku"   # a name: `create` resolves it on each call
 # Searches per item. Each costs $0.01 (platform.claude.com, web search tool,
 # read 2026-11-06), plus its results as input tokens.
 MAX_USES = 2

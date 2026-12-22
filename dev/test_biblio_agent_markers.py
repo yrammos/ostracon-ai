@@ -48,6 +48,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
 import biblio_agent  # noqa: E402
+import models  # noqa: E402
 
 
 def _agent(tmp_bib_path, autofile=False):
@@ -758,7 +759,7 @@ def test_effort_is_sent_and_raises_the_token_limit():
     assert not result.failed, result
     assert calls[0]["output_config"] == {"effort": "medium"}, calls[0]
     assert calls[0]["max_tokens"] >= 16000, calls[0]["max_tokens"]
-    assert agent.usage[0] == {"call": "extraction", "model": agent.config["model"],
+    assert agent.usage[0] == {"call": "extraction", "model": models.resolve(agent.config["model"]),
                               "input": 11, "output": 7, "cache_write": 5,
                               "cache_read": 0, "web_searches": 0}, agent.usage
     return True
