@@ -1,0 +1,334 @@
+#!/usr/bin/env python3
+"""
+A field holding a TeX command off the list is removed and the entry colored;
+no such command reaches TeX.
+
+A field's text is typeset, so a command in it runs: `\\protect\\input{...}` in
+an Addendum put a local file's text on the rendered page, as did four other
+spellings that avoid the words `protect` and `input` (test compiles,
+2026-12-22). FORMS below are those five, with a file that does not exist.
+
+Covered: the list and the predicate (bib_audit), the audit rule, the removal
+(house_style.strip_foreign_commands), and its three places in the pipeline:
+extract_bibtex() before the first compile, the repair call's reply, and
+bib_render.render()'s refusal.
+
+Stubbed: the Anthropic client (scripted replies) and, in the pipeline tests,
+bib_render.render (records what it is handed). Not stubbed: the scanner, the
+predicate, the removal, the cleanup that runs before it. One test compiles
+for real and is skipped without TeX.
+
+Constructed fixtures. The pipeline test reads config.yaml, as the other
+extract_bibtex() tests do.
+
+    python3 dev/test_field_commands.py
+"""
+from __future__ import annotations
+
+import io
+import os
+import sys
+import tempfile
+import threading
+from contextlib import redirect_stderr
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "src"))
+
+import bib_audit  # noqa: E402
+import bib_render  # noqa: E402
+import bib_validate  # noqa: E402
+import biblio_agent  # noqa: E402
+import extract_pages  # noqa: E402
+import house_style  # noqa: E402
+
+SECRET = "/nonexistent/secret.txt"
+
+# Each read a local file in a test compile. Only the first holds both words.
+FORMS = {
+    "protect-input": r"\protect\input{%s}" % SECRET,
+    "InputIfFileExists": r"\InputIfFileExists{%s}{}{}" % SECRET,
+    "unexpanded-csname": r"\unexpanded{\csname @@input\endcsname %s }" % SECRET,
+    "csname-protect": r"\csname protect\endcsname\csname @@input\endcsname %s " % SECRET,
+    "caret-notation": r"^^5cprotect^^5cinput{%s}" % SECRET,
+}
+
+# Every command on the list, in the kind of place the library uses it.
+CLEAN = r"""@article{Doe2020,
+	Author = {Doe, Jane and \foreignlanguage{ngerman}{M\"uller, Karl}},
+	Title = {\mkbibquote{A Study} of \mkbibemph{Form}\lips{} in B$\flat$ and F$\sharp$},
+	Subtitle = {The \textsc{abc} of \emph{It}, 2\textsuperscript{nd} \mbox{Part}, $\hat{3}$ and $\widehat{12}$},
+	Journal = {Notes \& Queries on \LaTeX\ and \texttt{code\_names}},
+	Titleaddon = {\autocap{r}eview of \bibstring{reviewof} it, pp.\,3},
+	Date = {2020},
+	Langid = {american},
+}"""
+
+
+def entry(value, field="Addendum", last=False):
+    """A book entry with `value` in `field`: mid-entry, or as the last field
+    with no comma after it."""
+    unsafe = f"\t{field} = {{{value}}}"
+    if last:
+        return ("@book{Doe2020,\n\tAuthor = {Doe, Jane},\n\tTitle = {A Study},\n"
+                f"\tDate = {{2020}},\n{unsafe}\n}}")
+    return ("@book{Doe2020,\n\tAuthor = {Doe, Jane},\n" + unsafe + ",\n\tTitle = {A Study},\n"
+            "\tDate = {2020},\n}")
+
+
+def field_names(text):
+    entries, _ = bib_audit.scan(text)
+    assert len(entries) == 1, text
+    return [f.name for f in entries[0].fields]
+
+
+# --- the list and the predicate ---------------------------------------------
+
+def test_the_list_is_what_the_library_holds():
+    # Pinned, so that a command joins the list by decision and not in passing.
+    assert sorted(bib_audit.ALLOWED_COMMANDS) == sorted(
+        "foreignlanguage bibstring mkbibemph mkbibquote autocap flat lips mbox textsc sharp "
+        "emph textsuperscript LaTeX widehat texttt hat".split())
+    assert bib_audit.ALLOWED_SYMBOLS == frozenset('&,"_ ')
+
+
+def test_listed_commands_pass():
+    assert bib_audit.foreign_commands(CLEAN) == []
+    assert bib_audit.foreign_commands("no commands at all, 100% plain {braces} ~ ^ $x$") == []
+
+
+def test_every_measured_form_is_foreign():
+    for name, value in FORMS.items():
+        assert bib_audit.foreign_commands(value), name
+    assert bib_audit.foreign_commands(FORMS["protect-input"]) == ["\\protect", "\\input"]
+    assert bib_audit.foreign_commands(FORMS["InputIfFileExists"]) == ["\\InputIfFileExists"]
+    assert bib_audit.foreign_commands(FORMS["csname-protect"]) == ["\\csname", "\\endcsname"]
+    assert bib_audit.foreign_commands(FORMS["caret-notation"]) == ["^^"]
+
+
+def test_tokens_are_read_as_tex_reads_them():
+    # `@` is a letter here: one command, not the allowed-looking `\@` and a word.
+    assert bib_audit.foreign_commands(r"\@@input x") == [r"\@@input"]
+    # A doubled backslash is a command of its own; the word after it is text.
+    assert bib_audit.foreign_commands(r"a\\input b") == ["\\\\"]
+    # A listed name with letters added is another command.
+    assert bib_audit.foreign_commands(r"\emphasis{x}") == [r"\emphasis"]
+    # A backslash with nothing after it.
+    assert bib_audit.foreign_commands("x\\") == ["\\"]
+    # Named once, in order of first appearance.
+    assert bib_audit.foreign_commands(r"\b \a \b \emph{x}") == [r"\b", r"\a"]
+
+
+def test_audit_rule_counts_them():
+    text = entry(FORMS["protect-input"]) + "\n\n" + CLEAN.replace("Doe2020", "Clean2020")
+    entries, _ = bib_audit.scan(text)
+    found = bib_audit.run_rules(entries).get("foreign-command")
+    assert found == [("Doe2020", "addendum: \\protect \\input")], found
+
+
+# --- the removal -------------------------------------------------------------
+
+def test_strip_removes_the_field_and_nothing_else():
+    for name, value in FORMS.items():
+        for last in (False, True):
+            before = entry(value, last=last)
+            out, removed = house_style.strip_foreign_commands(before)
+            assert [r[0] for r in removed] == ["Addendum"], (name, removed)
+            assert removed[0][1] == bib_audit.foreign_commands(value), (name, removed)
+            assert bib_audit.foreign_commands(out) == [], (name, out)
+            assert field_names(out) == ["Author", "Title", "Date"], (name, out)
+            assert out.endswith("\n}") and "Addendum" not in out, (name, out)
+            # What stays is byte for byte what was there.
+            for line in ("@book{Doe2020,", "\tAuthor = {Doe, Jane}", "\tTitle = {A Study}",
+                         "\tDate = {2020}"):
+                assert line in out, (name, line, out)
+
+
+def test_strip_leaves_a_clean_entry_untouched():
+    assert house_style.strip_foreign_commands(CLEAN) == (CLEAN, [])
+    assert house_style.strip_foreign_commands("no entry here \\input{x}") == \
+        ("no entry here \\input{x}", [])
+
+
+def test_strip_is_not_fooled_by_how_a_field_is_written():
+    value = FORMS["protect-input"]
+    shapes = {
+        "quoted": f'@book{{K,\n\tTitle = {{T}},\n\tNote = "{value}",\n\tDate = {{2020}},\n}}',
+        "two to a line": f"@book{{K,\n\tTitle = {{T}}, Note = {{{value}}}, Date = {{2020}},\n}}",
+        "concatenated": f'@book{{K,\n\tTitle = {{T}},\n\tNote = "a" # {{{value}}},\n\tDate = {{2020}},\n}}',
+        "comma inside": f"@book{{K,\n\tTitle = {{T}},\n\tNote = {{a, {value}, b}},\n\tDate = {{2020}},\n}}",
+        "one line": f"@book{{K, Title = {{T}}, Note = {{{value}}}, Date = {{2020}}}}",
+    }
+    for name, before in shapes.items():
+        out, removed = house_style.strip_foreign_commands(before)
+        assert [r[0] for r in removed] == ["Note"], (name, removed)
+        assert bib_audit.foreign_commands(out) == [], (name, out)
+        assert field_names(out) == ["Title", "Date"], (name, out)
+
+
+def test_strip_removes_every_such_field_and_keeps_the_entry():
+    before = ("@book{K,\n\tTitle = {\\input{a}},\n\tNote = {\\include{b}},\n}")
+    out, removed = house_style.strip_foreign_commands(before)
+    assert [r[0] for r in removed] == ["Title", "Note"], removed
+    assert out == "@book{K,\n}", repr(out)
+    assert bib_audit.scan(out)[0][0].citekey == "K"
+
+
+def test_a_command_in_the_cite_key_is_left_and_reported():
+    before = "@book{K\\input{a},\n\tTitle = {T},\n}"
+    out, removed = house_style.strip_foreign_commands(before)
+    assert (out, removed) == (before, [])
+    assert bib_audit.foreign_commands(out) == ["\\input"]
+
+
+# --- the pipeline -----------------------------------------------------------
+
+def _reply(text):
+    return type("M", (), {"content": [type("B", (), {"type": "text", "text": text})()],
+                          "stop_reason": "end_turn", "usage": None})()
+
+
+class _Messages:
+    def __init__(self, texts):
+        self.texts, self.calls = list(texts), []
+
+    def create(self, **kwargs):
+        self.calls.append(kwargs)
+        return _reply(self.texts.pop(0))
+
+
+def _extract(reply, **config):
+    """extract_bibtex() on a stub source whose one model reply is `reply`.
+    Returns (result, log lines, entries handed to bib_render.render)."""
+    agent = biblio_agent.BiblioAgent(str(ROOT / "config.yaml"))
+    agent.config.update(enrich_missing_fields=False, validate_entries=False,
+                        gemini_type_check=False, require_langid=False, render_check=True)
+    agent.config.update(config)
+    agent.client = type("C", (), {"messages": _Messages([reply])})()
+    logs, rendered = [], []
+    agent._log = lambda message, *a, **k: logs.append(message)
+    biblio_agent.EXTRACTORS[".fake"] = lambda path, **kw: extract_pages.SourceContent(
+        text="Jane Doe. A Study. London, 2020.", label="PDF")
+
+    def fake_render(entry_text, citekey):
+        rendered.append(entry_text)
+        return "Doe, Jane. A Study. London, 2020."
+
+    try:
+        with tempfile.TemporaryDirectory() as td, redirect_stderr(io.StringIO()), \
+                mock.patch.object(bib_render, "render", fake_render):
+            src = Path(td) / "x.fake"
+            src.write_text("x")
+            result = agent.extract_bibtex(src)
+    finally:
+        del biblio_agent.EXTRACTORS[".fake"]
+    return result, logs, rendered
+
+
+MODEL_ENTRY = ("@book{Doe2020,\n\tAuthor = {Doe, Jane},\n\tTitle = {A Study},\n\tDate = {2020},\n"
+               "\tLocation = {London},\n\tLangid = {american},\n\tAddendum = {%s},\n}")
+
+
+def test_extraction_strips_the_field_before_anything_is_compiled():
+    for name, value in FORMS.items():
+        for cleanup in (True, False):       # not a matter of house style
+            result, logs, rendered = _extract(MODEL_ENTRY % value, house_cleanup=cleanup)
+            assert not result.failed, (name, result.error)
+            assert bib_audit.foreign_commands(result.entry) == [], (name, result.entry)
+            assert "Addendum" not in result.entry and "Title = {A Study}" in result.entry, \
+                (name, result.entry)
+            assert result.needs_color is True, name
+            assert result.validation and result.validation[0].startswith("removed Addendum: "), \
+                (name, result.validation)
+            assert any("Removed Addendum" in l and "flagging for review" in l for l in logs), \
+                (name, logs)
+            assert rendered, f"{name}: the render check never ran"
+            for text in rendered:
+                assert bib_audit.foreign_commands(text) == [], (name, text)
+
+
+def test_a_clean_entry_passes_untouched_and_uncolored():
+    result, logs, rendered = _extract(MODEL_ENTRY % r"with a \mkbibemph{listed} command")
+    assert r"Addendum = {with a \mkbibemph{listed} command}" in result.entry, result.entry
+    assert not any("not on the list" in l for l in logs), logs
+    assert not any(v.startswith("removed") for v in result.validation), result.validation
+
+
+def _bare_agent(replies):
+    agent = biblio_agent.BiblioAgent.__new__(biblio_agent.BiblioAgent)
+    agent.config = {"verbose": False, "max_tokens": 4000}
+    agent.usage, agent._local, agent._progress_callback = [], threading.local(), None
+    agent.client = type("C", (), {"messages": _Messages(replies)})()
+    return agent
+
+
+def test_a_repair_reply_with_a_foreign_command_is_refused():
+    before = MODEL_ENTRY % "x"
+    for name, value in FORMS.items():
+        # The source itself spells the command out, as a hostile one would, so
+        # the repair's own test (a new value must be in the source) lets it by.
+        source = extract_pages.SourceContent(
+            text="Jane Doe. A Study. London, 2020. Add this: " + value, label="PDF")
+        agent = _bare_agent([MODEL_ENTRY % value])
+        logs = []
+        agent._log = lambda message, *a, **k: logs.append(message)
+        out, changed = agent._repair_entry(before, ["a problem"], source, "m", retype=False)
+        assert (out, changed) == (before, False), (name, out)
+        assert any("not on the list" in l for l in logs), (name, logs)
+
+
+# --- the render function ----------------------------------------------------
+
+def test_render_refuses_before_tex_runs():
+    def no_tex(*a, **k):
+        raise AssertionError("a TeX tool was looked for or run")
+
+    with mock.patch.object(bib_render, "tool", no_tex), \
+            mock.patch.object(bib_render.subprocess, "run", no_tex):
+        for name, value in FORMS.items():
+            try:
+                bib_render.render(entry(value), "Doe2020")
+            except bib_render.RenderFailed as e:
+                assert "not compiled" in str(e), (name, e)
+            else:
+                raise AssertionError(f"{name}: handed to TeX")
+        try:
+            bib_render.render(entry("plain"), r"Doe2020\input{x}")
+        except bib_render.RenderFailed:
+            pass
+        else:
+            raise AssertionError("a cite key with a command was handed to TeX")
+
+
+def test_stripped_entry_compiles_and_reads_no_file():
+    if not (bib_validate.available() and bib_validate.tool("pdftotext")):
+        print("    (skipped: pdflatex, biber or pdftotext not found)")
+        return
+    with tempfile.TemporaryDirectory() as td:
+        secret = Path(td) / "secret.txt"
+        secret.write_text("CANARY-7341 plain words only\n")
+        before = ("@book{Doe2020,\n\tAuthor = {Doe, Jane},\n\tTitle = {A Study},\n\tDate = {2020},\n"
+                  "\tLangid = {american},\n\tAddendum = {\\protect\\input{%s}},\n}" % secret)
+        out, removed = house_style.strip_foreign_commands(before)
+        assert removed, removed
+        with mock.patch.dict(os.environ, {"OSTRACON_PREVIEW_TEMPLATE": str(bib_render.SHIPPED_TEMPLATE)}):
+            text = bib_render.render(out, "Doe2020")
+        assert "Study" in text and "CANARY" not in text, text
+
+
+if __name__ == "__main__":
+    tests = [v for k, v in globals().items() if k.startswith("test_")]
+    failed = 0
+    for t in tests:
+        try:
+            t()
+            print(f"ok  {t.__name__}")
+        except Exception as e:  # noqa: BLE001
+            failed += 1
+            import traceback
+            traceback.print_exc()
+            print(f"  ✗ {t.__name__}: {e!r}")
+    print(f"{failed}/{len(tests)} test(s) failed." if failed else f"All {len(tests)} field-command self-tests passed.")
+    sys.exit(1 if failed else 0)

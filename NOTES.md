@@ -121,6 +121,7 @@ and Claude, Gemini and the network are stubbed:
 | `test_claude_search.py` | The type search through Claude's web search: the per-item cap, no answer without a search, searches recorded and priced. |
 | `test_gemini_search.py`, `test_gemini_step.py` | Gemini's type and questions; nothing reaches Gemini when it is off. |
 | `test_house_style.py` | The per-entry house cleanup. |
+| `test_field_commands.py` | A field holding a TeX command off the list (`bib_audit.ALLOWED_COMMANDS`) is removed and the entry colored: the predicate, the audit rule, the removal, and its places in `extract_bibtex()`, the repair call and `bib_render.render()`. One real compile, with TeX. |
 | `test_library_match.py` | Library matching, and its place in the pipeline. |
 | `test_recollection.py` | CrossRef replacing a recollected value. |
 | `test_repairs.py` | The cleanup spec's repairs, the repair call and the render check. |
