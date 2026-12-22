@@ -58,7 +58,7 @@ For each source, the agent works in five stages
    - b. **Retrieves the remaining fields**: any other field the type takes (editor, series, edition, translator, and so on), answered by Claude or Gemini from the 2b search results without searching again (for a review, only the curated questions: the results describe the reviewed work) (`gemini_question_search` lets Gemini search again), or taken from AI Mode's entry, cleaned, if 3a kept its type [`gemini_type_check`].
    - c. **Applies them by precedence**: these values fill gaps and replace values that came only from Google Scholar; values from the source, CrossRef and the library stand.
 5. **Cleanup**
-   - a. **Enforces house style compliance**: i.e., with the library's normalization rules and spellings, and without the fields you never record [`house_cleanup`, `drop_fields`]. Whatever the settings, a field holding a TeX command outside a short list (`ALLOWED_COMMANDS` in `src/bib_audit.py`) is removed whole: typeset, such a command runs on your machine and can read your files.
+   - a. **Enforces house style compliance**: i.e., with the library's normalization rules and spellings, and without the fields you never record [`house_cleanup`, `drop_fields`]. Whatever the settings, a field holding a TeX command outside a short list (`ALLOWED_COMMANDS` in `src/bib_audit.py`) is removed whole: typeset, such a command runs on your machine and can read your files. A `@preamble`, `@string` or `@comment` block in the reply is discarded, and an entry holding such a command outside a field (in its cite key) is not saved.
    - b. **Validates the new entry**: using biber against biblatex-chicago's data model, with one repair by Claude [`validate_entries`, `repair_entries`]; a test compile shows that every field prints [`render_check`].
    - c. **Saves the output**: in the staging file, or in BibDesk [`autofile_bibdesk`].
 
@@ -295,7 +295,10 @@ its ground truth ship empty: build them from your library with
 ## Troubleshooting
 
 **Entry saved to `failed_bib_file`.** The reply held no well-formed entry
-(unbalanced braces, prose only). Repair it by hand and move it across.
+(unbalanced braces, prose only, nothing but a `@preamble`, `@string` or
+`@comment` block), or the entry holds a TeX command outside the list where no
+field could be removed with it; the `% Error` line names the command. Repair
+it by hand and move it across.
 
 **Entry amber in BibDesk.** See "What colours an entry" above; the log and the
 entry's `% AMBER` comment say which failure.
