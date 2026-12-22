@@ -70,7 +70,7 @@ class Create:
         return self.replies.pop(0)
 
 
-def test_type_search_caps_searches_and_chooses_without_tools():
+def test_type_search_caps_searches_and_chooses_with_the_tool_off():
     create = Create([SEARCHED, CHOSEN])
     r = claude_search.decide_type('"Music at the Limits" AND De Groot', "types", create)
     assert r["type"] == "incollection" and r["found"] and r["searches"] == 1, r
@@ -78,7 +78,9 @@ def test_type_search_caps_searches_and_chooses_without_tools():
     assert c1 == "type-search" and k1["tools"] == [claude_search.TOOL], k1
     assert claude_search.TOOL["max_uses"] == claude_search.MAX_USES == 2
     assert k1["model"] == models.LATEST["haiku"]
-    assert c2 == "type-choice" and "tools" not in k2, k2
+    # The same tools as the search (the prefix check compares them), turned off.
+    assert c2 == "type-choice" and k2["tools"] == k1["tools"], k2
+    assert k2["tool_choice"] == {"type": "none"}, k2
     # The search results go back unchanged, encrypted_content included.
     assert any(b.get("content", [{}])[0].get("encrypted_content") == "ENC"
                for b in k2["messages"][1]["content"] if b["type"] == "web_search_tool_result")
@@ -101,13 +103,15 @@ def test_a_paused_search_is_resumed_and_its_searches_added():
     assert create.calls[1][1]["messages"][-1]["role"] == "assistant"
 
 
-def test_questions_are_answered_without_tools():
+def test_questions_are_answered_with_the_tool_off():
     create = Create([_msg([{"type": "text", "text": '<result>{"pub": "Brill", "x": 1}</result>'}])])
     q = [{"id": "pub", "when": "any", "ask": "Publisher?", "use": "field publisher"}]
     out = claude_search.ask_questions([{"role": "user", "content": "q"}], q, create)
     assert out == {"answers": {"pub": "Brill"}}, out
     prompt = " ".join(create.calls[0][1]["messages"][-1]["content"].split())
-    assert "tools" not in create.calls[0][1] and "never answer from memory" in prompt
+    sent = create.calls[0][1]
+    assert sent["tools"] == [claude_search.TOOL] and sent["tool_choice"] == {"type": "none"}, sent
+    assert "never answer from memory" in prompt
 
 
 def test_the_search_history_is_cached_for_both_follow_up_calls():

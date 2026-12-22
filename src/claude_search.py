@@ -8,10 +8,12 @@ Three calls, one conversation:
    The API enforces the cap (a search past it returns max_uses_exceeded and
    is not billed) and reports the searches run in
    usage.server_tool_use.web_search_requests, which the agent records.
-2. decide_type(): the type, chosen from what the search found, without tools.
+2. decide_type(): the type, chosen from what the search found, with the tool
+   declared but turned off (FOLLOW_UP).
 3. ask_questions(): the question bank, answered from the same search results,
-   without tools. The results stay in the conversation (the API restores them
-   from their encrypted_content), so the answers draw on the pages themselves.
+   with the tool turned off in the same way. The results stay in the
+   conversation (the API restores them from their encrypted_content), so the
+   answers draw on the pages themselves.
 
 `create` is BiblioAgent._create: every call is recorded in agent.usage,
 searches included, and priced by dev/estimate_cost.usage_cost().
@@ -33,6 +35,11 @@ MAX_USES = 2
 # The basic tool: the dynamically filtered versions are not listed for Haiku
 # 5.5, and the basic one keeps the request the same whatever the model.
 TOOL = {"type": "web_search_20250305", "name": "web_search", "max_uses": MAX_USES}
+# Sent by both calls that replay the search. `tools` must stay as search() sent
+# it, or the thinking blocks in the history fail the API's prefix check (a
+# possible 400 on Haiku 5.5); tool_choice is not part of that check. Both calls
+# send the same values, so the second reads the first's prompt cache.
+FOLLOW_UP = {"tools": [TOOL], "tool_choice": {"type": "none"}}
 MAX_TOKENS = 8000
 
 SEARCH_PROMPT = """Search the web for the work this query names: {query}
@@ -136,8 +143,9 @@ def decide_type(query, types, create, model=MODEL):
     if not out["searches"]:
         return {**out, "found": False, "type": None, "reason": "no search was run"}
     try:
-        message = create("type-choice", MAX_TOKENS, model=model, messages=_cached(out["history"]) + [
-            {"role": "user", "content": TYPE_PROMPT.format(query=query, types=types)}])
+        message = create("type-choice", MAX_TOKENS, model=model, **FOLLOW_UP,
+                         messages=_cached(out["history"]) + [
+                             {"role": "user", "content": TYPE_PROMPT.format(query=query, types=types)}])
     except Exception as e:  # noqa: BLE001
         return {**out, "error": f"{type(e).__name__}: {str(e)[:120]}"}
     m = re.search(r"<result>\s*(\{.*?\})\s*</result>", _text(message), re.S)
@@ -154,7 +162,7 @@ def decide_type(query, types, create, model=MODEL):
 
 def ask_questions(history, questions, create, model=MODEL):
     """The question bank, answered from the search results in `history`, with
-    no tool: {'answers': {id: value}} or one with 'error'."""
+    the search tool turned off: {'answers': {id: value}} or one with 'error'."""
     if not questions:
         return {"answers": {}}
     lines = []
@@ -163,9 +171,10 @@ def ask_questions(history, questions, create, model=MODEL):
         lines.append(f"- {q['id']}: {q['ask']}" + (f" Options: {'; '.join(opts)}." if opts else ""))
     skeleton = ", ".join(f'"{q["id"]}": ...' for q in questions)
     try:
-        message = create("questions", MAX_TOKENS, model=model, messages=_cached(history) + [
-            {"role": "user", "content": QUESTIONS_PROMPT.format(
-                questions="\n".join(lines), skeleton=skeleton)}])
+        message = create("questions", MAX_TOKENS, model=model, **FOLLOW_UP,
+                         messages=_cached(history) + [
+                             {"role": "user", "content": QUESTIONS_PROMPT.format(
+                                 questions="\n".join(lines), skeleton=skeleton)}])
     except Exception as e:  # noqa: BLE001
         return {"error": f"{type(e).__name__}: {str(e)[:120]}"}
     m = re.search(r"<result>\s*(\{.*?\})\s*</result>", _text(message), re.S)
