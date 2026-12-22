@@ -419,8 +419,8 @@ if __name__ == '__main__':
     app = NSApplication.sharedApplication()
     app.setActivationPolicy_(NSApplicationActivationPolicyAccessory)
 
-    win = ProgressWindow(total_files=3, models=["claude-sonnet-4-6", "claude-opus-5"],
-                         current_model="claude-sonnet-4-6",
+    win = ProgressWindow(total_files=3, models=["claude-sonnet-5-6", "claude-opus-5-6"],
+                         current_model="claude-sonnet-5-6",
                          searches=[("off", "Off"), ("claude", "Claude web search"),
                                    ("ai-mode", "Google AI Mode (Chrome)")],
                          current_search="claude")

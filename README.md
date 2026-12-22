@@ -8,7 +8,7 @@ BibDesk.
 entry-type quotas, and normalization conventions follow one scholar's
 biblatex-chicago practice. On held-out sources never used in development, the entry type
 was correct for 38 of 48 (79%), measured against hand-verified ground truth with
-`claude-sonnet-4-6`, the default type search (Claude web search) and the maintainer's library
+`claude-sonnet-4-6` (then the default), the default type search (Claude web search) and the maintainer's library
 for matching and examples. Without a library, expect less. The full configuration and
 field-level tables are in
 [`dev/eval/baselines/2026-11-06-holdout.md`](dev/eval/baselines/2026-11-06-holdout.md);
@@ -150,9 +150,10 @@ gemini_api_key_command: "security find-generic-password -s ostracon-gemini-api-k
 | `autofile_bibdesk` | `false` | Import each entry into BibDesk rather than the staging file. |
 | `batch_workers` | `3` | Sources processed at once. |
 | `cache_ttl` | `"1h"` | Prompt-cache lifetime. See Cost. |
-| `careful_model` | `claude-opus-5` | Model for sources in `pdf-in/careful/`. See Usage. |
+| `careful_model` | `opus` | Model for sources in `pdf-in/careful/`. See Usage. |
 | `crossref_email` | — | CrossRef's faster polite pool. Free. |
 | `drop_fields` | — | Fields removed from every new entry in 5a, e.g. `[pagetotal, month]`: those you never record. |
+| `effort` | `medium` | How much Claude thinks: `low` to `max`. Thinking counts toward each reply's limit, raised to `thinking_max_tokens` (`16000`). `null` sends no effort and leaves the limits alone, for models older than Sonnet 5. |
 | `enrich_missing_fields` | `true` | Completion from CrossRef and Google Scholar, and the check of unconfirmed fields. |
 | `gemini_api_key` | — | For `gemini_type_check`; a billed Google AI project. Or `gemini_api_key_command`. |
 | `gemini_question_search` | `false` | With `type_search: "gemini"`: let Gemini search Google again to answer its questions in 4b; each search past 5,000 a month is billed. |
@@ -162,8 +163,8 @@ gemini_api_key_command: "security find-generic-password -s ostracon-gemini-api-k
 | `library_bib_file` | — | Your library, for `library_match`, `house_cleanup` and `library_exemplars`. |
 | `library_exemplars` | `false` | Show Claude up to three library entries as models of form. |
 | `library_match` | `true` | Report duplicates; an item and its container inherit each other's fields from the library. |
-| `max_tokens` | `4000` | Ceiling per response. |
-| `model` | `claude-sonnet-4-6` | Claude model. |
+| `max_tokens` | `4000` | Ceiling per response when `effort` is `null`. |
+| `model` | `sonnet` | Claude model. `opus`, `sonnet` and `haiku` mean the latest version of each, listed in `src/models.py`; a full ID such as `claude-sonnet-5-6` pins one. |
 | `ocr_engine` | `auto` | Who OCRs a scanned PDF: `auto` (Google Document AI through ocrdoc when `ocrdoc_path` and `ocrdoc_python` are set and its setup check passes, else Tesseract), `google` (an error when ocrdoc is unusable), or `tesseract`. A failed or thin Google reading is logged and handed to Tesseract. See Cost. |
 | `ocrdoc_path` | — | The ocrdoc checkout. Unset: Tesseract only. |
 | `ocrdoc_python` | — | The Python interpreter of ocrdoc's environment, whatever manages it (micromamba, poetry, uv, venv). ocrdoc runs under it directly. |
@@ -217,14 +218,14 @@ python3 src/biblio_agent.py paper.pdf bookmark.webloc  # one or more sources
 python3 src/biblio_agent.py --all                      # everything in pdf-in/
 python3 src/biblio_agent.py paper.pdf --no-save        # print, write nothing
 python3 src/biblio_agent.py paper.pdf --output out.bib
-python3 src/biblio_agent.py entry.webloc --model claude-opus-5
+python3 src/biblio_agent.py entry.webloc --model opus
 ```
 
 | Flag                       | Effect                                                      |
 | -------------------------- | ----------------------------------------------------------- |
 | `--all`                    | Process `pdf_in_folder` rather than named files.            |
 | `--config FILE`            | Use an alternate configuration file.                        |
-| `--model ID`               | Override `model` for this run.                              |
+| `--model NAME`             | Override `model` for this run: a name or a full ID.         |
 | `--no-move`                | Leave processed files in place. The quick action uses this. |
 | `--no-save`                | Print to stdout; no staging file, no BibDesk import.        |
 | `--output FILE`            | Write to `FILE` instead of `main_bib_file`.                 |
@@ -362,6 +363,7 @@ ostracon-ai/
 │   ├── type_fields.py      # The fields each type takes, from the biblatex manual
 │   ├── enrich.py           # CrossRef/Scholar lookups and reconciliation
 │   ├── library_match.py    # Duplicates, a chapter's book fields, exemplars
+│   ├── models.py           # The latest version of each Claude model name
 │   ├── house_style.py      # Normalizer rules and library spellings
 │   ├── repairs.py          # The cleanup spec's mechanical repairs
 │   ├── bib_audit.py        # Shared .bib scanner and rule predicates (dev/ links here)

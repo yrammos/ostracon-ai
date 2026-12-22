@@ -6,8 +6,8 @@ Measures whether an entry is right, rather than just what a run costs
 
 ```bash
 python3 dev/eval/run.py                       # score dev/eval/sample/ against dev/eval/expected.bib
-python3 dev/eval/run.py --model claude-opus-5  # score with a different model
-python3 dev/eval/run.py --model claude-opus-5-5 --effort medium  # a model that always thinks
+python3 dev/eval/run.py --model opus           # score with a different model
+python3 dev/eval/run.py --model opus --effort high  # default effort: medium
 python3 dev/eval/run.py --json out.json        # also persist per-field expected/produced values
 python3 dev/eval/run.py --rescore              # re-score dev/eval/last-run/, no API call
 python3 dev/eval/run.py --only Foo2019,Bar2020 # extract/score only these citekeys
@@ -197,4 +197,4 @@ title-case slip CLAUDE.md names explicitly), not a ground-truth defect.
 
 CLAUDE.md's own operator note on reference works applies here as everywhere
 else: for a sample skewed toward Grove/Stanford Encyclopedia/Wikipedia-style
-entries, run with `--model claude-opus-5`.
+entries, run with `--model opus`.

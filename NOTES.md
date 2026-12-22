@@ -123,6 +123,7 @@ and Claude, Gemini and the network are stubbed:
 | `test_house_style.py` | The per-entry house cleanup. |
 | `test_field_commands.py` | A field holding a TeX command off the list (`bib_audit.ALLOWED_COMMANDS`) is removed and the entry colored: the predicate, the audit rule, the removal, and its places in `extract_bibtex()`, the repair call and `bib_render.render()`. Also what the removal cannot reach: `@preamble`, `@string` and `@comment` blocks in a reply (`enrich.isolate_entry()`), `save_entry()` refusing an entry that still holds such a command, and the failed-entries file holding it spelled out (`bib_audit.defuse_commands()`). One real compile, with TeX. |
 | `test_library_match.py` | Library matching, and its place in the pipeline. |
+| `test_models.py` | Model names resolve to the latest IDs, and each has a price. No API call. |
 | `test_recollection.py` | CrossRef replacing a recollected value. |
 | `test_repairs.py` | The cleanup spec's repairs, the repair call and the render check. |
 | `test_progress_window.py` | The window's wait for Start: it ends on Start or on close, with no timeout. The window is not drawn. |

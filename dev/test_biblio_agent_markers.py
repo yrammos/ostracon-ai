@@ -750,7 +750,7 @@ def test_truncated_extraction_fails_instead_of_passing_partial_text():
 
 
 def test_effort_is_sent_and_raises_the_token_limit():
-    # Thinking block first, as Sonnet 5.5 / Opus 5.5 reply; effort configured.
+    # Thinking block first, as models that always think reply; effort configured.
     with tempfile.TemporaryDirectory() as td:
         agent = _quiet_agent(td, enrich_missing_fields=False, effort="medium")
         result, _, calls = _extract_with(agent, td, "@Book{Y,\n  Title = {Z},\n}",
@@ -765,10 +765,10 @@ def test_effort_is_sent_and_raises_the_token_limit():
 
 
 def test_no_effort_leaves_the_request_unchanged():
-    # Sonnet 4.6 runs (the baseline) must send exactly what they sent before.
+    # `effort: null` sends what the Sonnet 4.6 baselines sent.
     with tempfile.TemporaryDirectory() as td:
         agent = _quiet_agent(td, enrich_missing_fields=False)
-        agent.config.pop("effort", None)
+        agent.config["effort"] = None
         _, _, calls = _extract_with(agent, td, "@Book{Y,\n  Title = {Z},\n}")
     assert "output_config" not in calls[0], calls[0]
     assert calls[0]["max_tokens"] == agent.config["max_tokens"], calls[0]

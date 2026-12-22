@@ -43,13 +43,25 @@ All three write nothing without ten gates passing. `dev/normalization-plan.md`
 records the design; the entry-level history lives outside the repository.
 
 
+### Model versions
+
+Always use the latest version of each model name: Opus, Sonnet, Haiku. No
+evaluation run is needed first. On a release:
+
+1. Change its ID in `src/models.py`, the only place that names current versions.
+2. Add its price to `PRICING` in `dev/estimate_cost.py`.
+3. Read its migration guide for request changes that affect `_create()` or
+   `src/claude_search.py`.
+
+Baselines and measurements keep the full ID of the model that produced them.
+
 ### Operator note: model choice for reference works
 
 *This is guidance for whoever runs the pipeline, not an instruction to the extracting model.*
 
-Reference works — Grove Music Online, the Stanford Encyclopedia, Wikipedia and the like — are the hardest sources here, because a correct entry has to put the *work* in `Title` and the *article* in `Lista`, add `Entrysubtype = {online}` where there is no print counterpart, and prefer a stated revision date in `Urldate` qualified by `Userd` over a bare access date. Comparison runs on `plato.stanford.edu` and Grove showed `claude-sonnet-4-6` getting parts of this wrong (article name in `Title`) and `claude-sonnet-5` fabricating a publisher and a date, while `claude-opus-5` produced the full correct form including the `Urldate`/`Userd` revision-date pairing.
+Reference works — Grove Music Online, the Stanford Encyclopedia, Wikipedia and the like — are the hardest sources here, because a correct entry has to put the *work* in `Title` and the *article* in `Lista`, add `Entrysubtype = {online}` where there is no print counterpart, and prefer a stated revision date in `Urldate` qualified by `Userd` over a bare access date. Earlier comparison runs on `plato.stanford.edu` and Grove showed `claude-sonnet-4-6` getting parts of this wrong (article name in `Title`) and `claude-sonnet-5` fabricating a publisher and a date, while `claude-opus-5` produced the full correct form including the `Urldate`/`Userd` revision-date pairing. The current versions have not been compared on these sources.
 
-For a batch of reference works, run with `--model claude-opus-5`; the flag overrides `config.yaml` for that invocation only. It roughly doubles the cost — Opus prices at $5/$25 per 1M tokens against Sonnet's $3/$15, and its tokenizer makes the cached prefix about 27% larger — so it is worth reaching for on awkward sources rather than by default. `dev/estimate_cost.py --model claude-opus-5` prices it before you commit.
+For a batch of reference works, run with `--model opus`; the flag overrides `config.yaml` for that invocation only. Opus 5.6 costs twice as much per token as Sonnet 5.6 ($4/$20 per 1M tokens against $2/$10), so it is worth reaching for on awkward sources rather than by default. `dev/estimate_cost.py --model opus` prices it before you commit.
 
 ## Autonomous sessions
 
