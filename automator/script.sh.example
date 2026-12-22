@@ -7,8 +7,15 @@ cd "$WORKDIR"
 # that form the cached prompt prefix. Silent when everything is in order.
 # Without it a broken environment surfaces as a Python traceback in an alert,
 # after the progress window has already opened.
+#
+# The alert's text is handed to osascript as an argument, after `--`, never
+# written into the script: it is program output (file names, page text, a
+# model's words), and inside the script a double quote in it would close the
+# string and run whatever followed as AppleScript.
 if ! preflight=$("$PYTHON" dev/test_setup.py --preflight 2>&1); then
-    osascript -e "display alert \"Ostracon AI - Setup Problem\" message \"${preflight}\" as critical"
+    osascript -e 'on run argv' \
+              -e 'display alert "Ostracon AI - Setup Problem" message (item 1 of argv) as critical' \
+              -e 'end run' -- "${preflight}"
     exit 1
 fi
 
@@ -18,7 +25,9 @@ result=$("$PYTHON" src/biblio_agent.py --window --no-move "$@" 2>&1)
 exit_code=$?
 
 if [ $exit_code -ne 0 ] && [ -n "$result" ]; then
-    osascript -e "display alert \"Bibliography Extraction Failed\" message \"${result}\" as critical"
+    osascript -e 'on run argv' \
+              -e 'display alert "Bibliography Extraction Failed" message (item 1 of argv) as critical' \
+              -e 'end run' -- "${result}"
 fi
 
 printf '%s' "$result"
