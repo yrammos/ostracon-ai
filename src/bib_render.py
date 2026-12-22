@@ -25,7 +25,7 @@ import unicodedata
 from pathlib import Path
 
 import bib_audit
-from bib_validate import ValidatorUnavailable, tool
+from bib_validate import LATEX_FLAGS, ValidatorUnavailable, tool
 
 USER_TEMPLATE = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") \
     / "ostracon-ai" / "previewtemplate.tex"
@@ -82,7 +82,7 @@ def render(entry_text, citekey):
         (work / "p.tex").write_text(doc, encoding="utf-8")
 
         def latex():
-            return subprocess.run([pdflatex, "-interaction=nonstopmode", "-halt-on-error", "p.tex"],
+            return subprocess.run([pdflatex, *LATEX_FLAGS, "p.tex"],
                                   cwd=work, capture_output=True, text=True, errors="replace")
 
         first = latex()

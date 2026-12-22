@@ -25,6 +25,12 @@ from pathlib import Path
 
 TEX_DIRS = ("/Library/TeX/texbin", "/opt/homebrew/bin", "/usr/local/bin")
 
+# How every compile here and in bib_render.py runs. -no-shell-escape, because
+# TeX Live's default still runs a list of helper programs on \write18
+# (shell_escape = p), and nothing compiled here has a use for one: with the
+# default, `\write18{kpsewhich ...}` in a field ran (test compile, 2026-12-22).
+LATEX_FLAGS = ("-no-shell-escape", "-interaction=nonstopmode", "-halt-on-error")
+
 # BibDesk, DEVONthink and house bookkeeping fields: unknown to biber by design.
 BOOKKEEPING = re.compile(
     r"^(bdsk-(file|url)-\d+|bdsk-color|local-url(-\d+)?|remote-url(-\d+)?|url-\d+|"
@@ -93,7 +99,7 @@ def run_biber(bib_text):
         work = Path(tmp)
         (work / "v.bib").write_text(bib_text, encoding="utf-8")
         (work / "v.tex").write_text(DOC, encoding="utf-8")
-        latex = subprocess.run([pdflatex, "-interaction=nonstopmode", "-halt-on-error", "v.tex"],
+        latex = subprocess.run([pdflatex, *LATEX_FLAGS, "v.tex"],
                                cwd=work, capture_output=True, text=True, errors="replace")
         if not (work / "v.bcf").exists():
             raise ValidatorUnavailable("LaTeX run failed:\n" + latex.stdout[-2000:])

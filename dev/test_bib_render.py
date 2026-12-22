@@ -72,6 +72,34 @@ def test_render_integration():
     raise AssertionError("an unescaped _ compiled")
 
 
+def test_render_runs_tex_without_shell_escape():
+    # \pdfshellescape is 0 with shell escape off, 2 under TeX Live's default
+    # (restricted), 1 with it on. The template prints it; nothing is executed.
+    if not (bib_validate.available() and bib_validate.tool("pdftotext")):
+        print("    (skipped: TeX tools not found)")
+        return True
+    import os
+    import tempfile
+    saved = os.environ.get("OSTRACON_PREVIEW_TEMPLATE")
+    with tempfile.TemporaryDirectory() as td:
+        probe = Path(td) / "probe.tex"
+        shipped = bib_render.SHIPPED_TEMPLATE.read_text(encoding="utf-8")
+        assert shipped.count("\\begin{document}") == 1
+        probe.write_text(shipped.replace(
+            "\\begin{document}", "\\begin{document}\n\\noindent shellescape\\the\\pdfshellescape\\par"),
+            encoding="utf-8")
+        os.environ["OSTRACON_PREVIEW_TEMPLATE"] = str(probe)
+        try:
+            rendered = bib_render.render(UNPUBLISHED, "U")
+        finally:
+            if saved is None:
+                os.environ.pop("OSTRACON_PREVIEW_TEMPLATE", None)
+            else:
+                os.environ["OSTRACON_PREVIEW_TEMPLATE"] = saved
+    assert "shellescape0" in rendered, rendered[:200]
+    return True
+
+
 def test_template_precedence():
     import os
     import tempfile
@@ -100,7 +128,8 @@ def test_template_precedence():
 TESTS = [test_template_precedence,
          test_unprinted_fields_are_reported,
          test_bibstrings_and_elided_ranges_are_not_reported,
-         test_render_integration]
+         test_render_integration,
+         test_render_runs_tex_without_shell_escape]
 
 
 def main():

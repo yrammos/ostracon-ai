@@ -128,11 +128,29 @@ def test_failed_compile_raises_instead_of_reporting_clean():
     raise AssertionError("a failed compile returned a verdict")
 
 
+def test_compile_runs_without_shell_escape():
+    # \pdfshellescape is 0 only with shell escape off (2 under TeX Live's
+    # default); any other value makes this document fail, and validate() raise.
+    if not bib_validate.available():
+        print("    (skipped: pdflatex/biber not found)")
+        return True
+    original = bib_validate.DOC
+    assert original.count("\\begin{document}") == 1
+    bib_validate.DOC = original.replace(
+        "\\begin{document}", "\\ifnum\\pdfshellescape=0 \\else\\undefinedcommand\\fi\n\\begin{document}")
+    try:
+        bib_validate.validate(DEFECTIVE)
+    finally:
+        bib_validate.DOC = original
+    return True
+
+
 TESTS = [
     test_classify_keeps_real_defects_and_drops_documented_usage,
     test_classify_skip_rules,
     test_validate_integration,
     test_failed_compile_raises_instead_of_reporting_clean,
+    test_compile_runs_without_shell_escape,
 ]
 
 
