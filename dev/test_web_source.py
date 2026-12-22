@@ -224,7 +224,7 @@ def test_open_in_chrome_waits_out_a_challenge_title():
                     (web_source.OSA_OK, "false|Just a moment..."),
                     (web_source.OSA_OK, "false|A Study of Musical Form")])
     t = [0.0]
-    with _patched(web_source, "_osascript", lambda script, timeout=15: next(replies)):
+    with _patched(web_source, "_osascript", lambda script, *args, timeout=15: next(replies)):
         tab, detail = web_source.open_in_chrome(BOOKMARK_URL, wait=10, poll=1,
                                                 sleep=lambda s: t.__setitem__(0, t[0] + s),
                                                 clock=lambda: t[0])

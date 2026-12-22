@@ -2118,20 +2118,43 @@ end tell'''
         finally:
             os.unlink(tmp_path)
 
+    # The scripts behind the OCR language picker and the notifications.
+    # Constant: a file name, a model's field names and an error's wording reach
+    # them as arguments, never as source (web_source.osascript_argv).
+    OCR_LANGUAGE_SCRIPT = (
+        'on run argv\n'
+        '    set chosen to choose from list (items 2 thru -1 of argv) '
+        'with prompt (item 1 of argv) default items {"English"}\n'
+        '    if chosen is false then return "English"\n'
+        '    return item 1 of chosen\n'
+        'end run')
+    NOTIFY_SCRIPT = (
+        'on run argv\n'
+        '    display notification (item 1 of argv) with title "Ostracon AI"\n'
+        'end run')
+    NOTIFY_SUBTITLE_SCRIPT = (
+        'on run argv\n'
+        '    display notification (item 1 of argv) with title "Ostracon AI" '
+        'subtitle (item 2 of argv)\n'
+        'end run')
+    NOTIFY_INCOMPLETE_SCRIPT = (
+        'on run argv\n'
+        '    display notification (item 1 of argv) with title "Ostracon AI" '
+        'subtitle "Incomplete Entry" sound name "Basso"\n'
+        'end run')
+    NOTIFY_FAILURE_SCRIPT = (
+        'on run argv\n'
+        '    display notification (item 1 of argv) with title "Ostracon AI" '
+        'subtitle "Validation Failed" sound name "Basso"\n'
+        'end run')
+
     def _ask_ocr_language(self, pdf_name=""):
         """Show a macOS dropdown to select the OCR language. Returns a tesseract language code."""
         display_names = [name for name, _ in OCR_LANGUAGES]
-        list_str = '{' + ', '.join(f'"{n}"' for n in display_names) + '}'
         prompt = f"Select OCR language for: {pdf_name}" if pdf_name else "Select OCR language:"
-        script = (
-            f'set lang_list to {list_str}\n'
-            f'set chosen to choose from list lang_list with prompt "{prompt}" default items {{"English"}}\n'
-            f'if chosen is false then return "English"\n'
-            f'return item 1 of chosen'
-        )
         try:
             out = subprocess.run(
-                ['osascript', '-e', script],
+                web_source.osascript_argv(self.OCR_LANGUAGE_SCRIPT, prompt, *display_names),
                 capture_output=True, text=True, timeout=60
             )
             chosen = out.stdout.strip()
@@ -2146,21 +2169,19 @@ end tell'''
         """Send a macOS notification for progress updates (when notifications are enabled)."""
         if not _interface_setting(self.config, 'notifications', True):
             return
-        script = f'display notification "{message}" with title "Ostracon AI"'
         if subtitle:
-            script += f' subtitle "{subtitle}"'
-        subprocess.run(['osascript', '-e', script], capture_output=True)
+            argv = web_source.osascript_argv(self.NOTIFY_SUBTITLE_SCRIPT, message, subtitle)
+        else:
+            argv = web_source.osascript_argv(self.NOTIFY_SCRIPT, message)
+        subprocess.run(argv, capture_output=True)
 
     def notify_incomplete(self, pdf_name, missing_fields):
         """Send a macOS notification that an entry was saved but is missing fields."""
         if not _interface_setting(self.config, 'notifications', True):
             return
         msg = f"{pdf_name}: saved but missing {', '.join(missing_fields)}."
-        subprocess.run(
-            ['osascript', '-e',
-             f'display notification "{msg}" with title "Ostracon AI" subtitle "Incomplete Entry" sound name "Basso"'],
-            capture_output=True
-        )
+        subprocess.run(web_source.osascript_argv(self.NOTIFY_INCOMPLETE_SCRIPT, msg),
+                       capture_output=True)
 
     def notify_failure(self, pdf_name, error_msg):
         """Send a macOS notification about a validation failure."""
@@ -2168,11 +2189,8 @@ end tell'''
             return
         failed_path = Path(self.config.get('failed_bib_file', '~/Desktop/biblio-failed.bib')).expanduser()
         msg = f"Brace validation failed for {pdf_name}: {error_msg}. Entry saved to {failed_path}."
-        subprocess.run(
-            ['osascript', '-e',
-             f'display notification "{msg}" with title "Ostracon AI" subtitle "Validation Failed" sound name "Basso"'],
-            capture_output=True
-        )
+        subprocess.run(web_source.osascript_argv(self.NOTIFY_FAILURE_SCRIPT, msg),
+                       capture_output=True)
 
     def _save_bibdesk_document(self):
         """Save the BibDesk document for main_bib_file if it is currently open.

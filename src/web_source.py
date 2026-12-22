@@ -283,12 +283,31 @@ _REFUSED_MARKERS = ('-1743', 'not authorized', 'not authorised', 'not allowed',
 _TAB_LOG_LIMIT = 12
 
 
-def _osascript(script, timeout=15):
+def osascript_argv(script, *args):
+    """The command line that runs `script`, with `args` as the `argv` of its
+    `on run argv` handler.
+
+    Text from a file name, a page, a PDF or a model goes in `args`, never in
+    `script`: inside the source, a double quote in it closes the string and
+    what follows runs as AppleScript, `do shell script` included. The `--` is
+    part of the same guard: without it osascript reads an argument that
+    starts with `-e` as one more line of script (dev/test_applescript_args.py
+    runs both cases with a harmless payload).
+
+    With no `args` the command line is the bare `osascript -e script`."""
+    argv = ['osascript', '-e', script]
+    if args:
+        argv += ['--', *(str(a) for a in args)]
+    return argv
+
+
+def _osascript(script, *args, timeout=15):
     """(status, text) - status is one of OSA_*; text is the script's stdout
-    when it ran, and osascript's stderr (or the exception) when it didn't."""
+    when it ran, and osascript's stderr (or the exception) when it didn't.
+    `args` reach the script as its `on run argv` (see osascript_argv)."""
     try:
         result = subprocess.run(
-            ['osascript', '-e', script],
+            osascript_argv(script, *args),
             capture_output=True, text=True, timeout=timeout,
         )
     except subprocess.TimeoutExpired:
@@ -623,6 +642,32 @@ def browser_tab_dom(url, log=None):
 _CHALLENGE_TITLES = ('just a moment', 'attention required', 'checking your browser',
                      'access denied', 'please wait', 'verifying you are human')
 
+# open_in_chrome()'s two scripts. Constant: the URL (from a .webloc, or a
+# search query built from a source's author and title) and the tab id reach
+# them as arguments, never as source (see osascript_argv). Each argument is
+# read before the tell block, where no application terminology is in scope.
+_OPEN_TAB_SCRIPT = (
+    'on run argv\n'
+    '  set theURL to item 1 of argv\n'
+    '  tell application "Google Chrome"\n'
+    '    if (count of windows) = 0 then make new window\n'
+    '    set t to make new tab at end of tabs of front window with properties {URL:theURL}\n'
+    '    return id of t\n'
+    '  end tell\n'
+    'end run')
+_TAB_STATE_SCRIPT = (
+    'on run argv\n'
+    '  set wanted to item 1 of argv\n'
+    '  tell application "Google Chrome"\n'
+    '    repeat with w in windows\n'
+    '      repeat with t in tabs of w\n'
+    '        if (id of t as text) is wanted then return (loading of t as text) & "|" & (title of t)\n'
+    '      end repeat\n'
+    '    end repeat\n'
+    '    return "gone|"\n'
+    '  end tell\n'
+    'end run')
+
 
 def open_in_chrome(url, log=None, wait=25, poll=1.0, sleep=None, clock=None):
     """Open `url` in a new Google Chrome tab and wait for it to load: (tab_id,
@@ -640,13 +685,7 @@ def open_in_chrome(url, log=None, wait=25, poll=1.0, sleep=None, clock=None):
     log = log or (lambda msg: None)
     sleep = sleep or time.sleep
     clock = clock or time.monotonic
-    target = url.replace('\\', '\\\\').replace('"', '%22')
-    status, text = _osascript(
-        'tell application "Google Chrome"\n'
-        '  if (count of windows) = 0 then make new window\n'
-        f'  set t to make new tab at end of tabs of front window with properties {{URL:"{target}"}}\n'
-        '  return id of t\n'
-        'end tell', timeout=30)
+    status, text = _osascript(_OPEN_TAB_SCRIPT, url, timeout=30)
     if status != OSA_OK:
         log(f"  Google Chrome: could not open the page ({status}: {text})")
         return None, f"{status}: {text}"
@@ -655,15 +694,7 @@ def open_in_chrome(url, log=None, wait=25, poll=1.0, sleep=None, clock=None):
     deadline = clock() + wait
     while clock() < deadline:
         sleep(poll)
-        status, text = _osascript(
-            'tell application "Google Chrome"\n'
-            '  repeat with w in windows\n'
-            '    repeat with t in tabs of w\n'
-            f'      if (id of t as text) is "{tab_id}" then return (loading of t as text) & "|" & (title of t)\n'
-            '    end repeat\n'
-            '  end repeat\n'
-            '  return "gone|"\n'
-            'end tell', timeout=10)
+        status, text = _osascript(_TAB_STATE_SCRIPT, tab_id, timeout=10)
         if status != OSA_OK:
             continue
         loading, _, title = text.partition('|')
