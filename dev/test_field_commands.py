@@ -13,7 +13,9 @@ Covered: the list and the predicate (bib_audit), the audit rule, the removal
 extract_bibtex() before the first compile, the repair call's reply, and
 bib_render.render()'s refusal. Then what a field's removal cannot reach: a
 @preamble, @string or @comment block in the reply (enrich.isolate_entry) and
-a command outside any field, which save_entry() refuses to save.
+a command outside any field, which save_entry() refuses to save; and the
+failed-entries file, where refused text is written with such commands
+spelled out.
 
 Stubbed: the Anthropic client (scripted replies), in the pipeline tests
 bib_render.render (records what it is handed), and in the save tests
@@ -328,7 +330,12 @@ def _assert_refused(result, autofile, *named):
     assert calls == {}, (where, calls)
     for word in named:
         assert word in (error or ""), (where, error)
-    assert f"% Error: {error}" in failed, (where, failed)
+    # The failed file says why, keeps the text for repair, and holds nothing live.
+    assert f"% Error: {bib_audit.defuse_commands(error)}\n" in failed, (where, failed)
+    assert bib_audit.defuse_commands(result.entry.strip()) in failed, (where, failed)
+    assert bib_audit.foreign_commands(failed) == [], (where, failed)
+    assert ("% Note: TeX commands off the list are spelled out" in failed) \
+        == bool(bib_audit.foreign_commands(error + result.entry)), (where, failed)
 
 
 def test_a_reply_holding_only_a_preamble_is_not_saved():
@@ -386,6 +393,47 @@ def test_an_entry_whose_field_was_removed_still_saves_with_its_comment():
             assert main == LIBRARY_BEFORE and calls["needs_color"] is True, calls
         else:
             assert calls == {}, calls
+
+
+def test_defused_text_holds_no_command_off_the_list():
+    cases = dict(FORMS, doubled=r"\\input{a}", dangling="a\\", internal=r"\@@input a ",
+                 mixed=r"\emph{a} \input{b} \& ^^5cinput{c}")
+    for name, value in cases.items():
+        spelled = bib_audit.defuse_commands(value)
+        assert bib_audit.foreign_commands(spelled) == [], (name, spelled)
+        assert bib_audit.defuse_commands(spelled) == spelled, (name, spelled)
+    assert bib_audit.defuse_commands(cases["mixed"]) == \
+        r"\emph{a} <backslash>input{b} \& <caret><caret>5cinput{c}"
+    assert bib_audit.defuse_commands(cases["doubled"]) == "<backslash><backslash>input{a}"
+    assert bib_audit.defuse_commands(CLEAN) == CLEAN
+
+
+def test_the_failed_file_holds_no_live_command_whatever_the_reason():
+    # The two older reasons for landing there: unbalanced braces, and prose.
+    unclosed = "@Book{k,\n Title={\\input{/etc/hosts}},\n"
+    prose = "I would write \\input{/etc/hosts} in the Note field, ^^5c too."
+    for text, reason in ((unclosed, "unclosed braces (depth=1)"),
+                         (prose, "response is not a BibTeX entry")):
+        for autofile in (False, True):
+            _assert_refused(biblio_agent.ExtractionResult(entry=text), autofile, reason)
+    # A source file's name is written there as well.
+    with tempfile.TemporaryDirectory() as td, redirect_stderr(io.StringIO()):
+        agent, main, failed, calls = _saver(td, False)
+        agent.save_failure(BOOK, "a\\input{b}.pdf", "response is not a BibTeX entry")
+        text = failed.read_text(encoding="utf-8")
+    assert "% Source: a<backslash>input{b}.pdf\n" in text and BOOK in text, text
+    assert bib_audit.foreign_commands(text) == [], text
+
+
+def test_a_failed_entry_with_listed_commands_only_is_written_as_it_was():
+    # Passes on the code before this change too: it pins what must not move.
+    text = CLEAN.strip()[:-1].rstrip()  # the closing brace lost
+    with tempfile.TemporaryDirectory() as td, redirect_stderr(io.StringIO()):
+        agent, main, failed, calls = _saver(td, False)
+        assert agent.save_entry(biblio_agent.ExtractionResult(entry=text), "x.webloc") is False
+        written = failed.read_text(encoding="utf-8")
+    assert written.endswith("% Source: x.webloc\n% Error: unclosed braces (depth=1)\n" + text + "\n\n"), written
+    assert "% Note" not in written, written
 
 
 def test_a_normal_entry_saves_exactly_as_before():
