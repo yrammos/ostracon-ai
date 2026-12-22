@@ -402,16 +402,33 @@ def foreign_commands(value: str) -> list:
     covers the cite key and the field names."""
     found = []
     for m in _TEX_COMMAND.finditer(value):
-        word, symbol = m.group(1), m.group(2)
-        if word is not None:
-            allowed = word in ALLOWED_COMMANDS
-        else:
-            allowed = symbol is not None and (symbol in ALLOWED_SYMBOLS or symbol.isspace())
-        if not allowed and m.group() not in found:
+        if not _listed(m) and m.group() not in found:
             found.append(m.group())
     if "^^" in value:
         found.append("^^")
     return found
+
+
+def _listed(m) -> bool:
+    """Whether a _TEX_COMMAND match is a command on the list."""
+    word, symbol = m.group(1), m.group(2)
+    if word is not None:
+        return word in ALLOWED_COMMANDS
+    return symbol is not None and (symbol in ALLOWED_SYMBOLS or symbol.isspace())
+
+
+def defuse_commands(value: str) -> str:
+    """`value` with every command off the list spelled out instead of
+    written: `<backslash>` for each backslash of the command and
+    `<caret><caret>` for `^^`, so `\\input{f}` reads `<backslash>input{f}`.
+    Commands on the list stay as they are, and foreign_commands() of the
+    result is empty.
+
+    For text kept for a reader that no program should typeset, such as the
+    failed-entries file."""
+    spelled = _TEX_COMMAND.sub(
+        lambda m: m.group() if _listed(m) else m.group().replace("\\", "<backslash>"), value)
+    return spelled.replace("^^", "<caret><caret>")
 
 
 # English function words. Their presence is a far better signal of the title's

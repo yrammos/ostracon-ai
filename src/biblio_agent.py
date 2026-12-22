@@ -2267,14 +2267,27 @@ end tell'''
             self._log(f"   ⚠️  Could not save BibDesk document: {e}", 'warning')
 
     def save_failure(self, entry, pdf_name, error_msg):
-        """Append a failed entry with an error note to the failed bib file."""
+        """Append a failed entry with an error note to the failed bib file.
+
+        A TeX command off the list (bib_audit.ALLOWED_COMMANDS) is written
+        spelled out, `<backslash>input` for `\\input`, in the entry and in the
+        note alike: the file is a .bib that will be opened, and what was just
+        refused must not be live in it. A further note says so when it
+        happens."""
         failed_path = Path(self.config.get('failed_bib_file', '~/Desktop/biblio-failed.bib')).expanduser()
         timestamp = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+        block = (f"% FAILED: {timestamp}\n"
+                 f"% Source: {pdf_name}\n"
+                 f"% Error: {error_msg}\n"
+                 f"{entry}")
+        spelled = bib_audit.defuse_commands(block)
+        if spelled != block:
+            head, body = spelled.split("\n", 3)[:3], spelled.split("\n", 3)[3]
+            spelled = "\n".join(head + [
+                "% Note: TeX commands off the list are spelled out below, "
+                "<backslash> for a backslash and <caret><caret> for two carets", body])
         with open(failed_path, 'a') as f:
-            f.write(f"% FAILED: {timestamp}\n")
-            f.write(f"% Source: {pdf_name}\n")
-            f.write(f"% Error: {error_msg}\n")
-            f.write(entry)
+            f.write(spelled)
             f.write("\n\n")
         self._log(f"   ✗ Failed entry saved to {failed_path}", 'error')
 
