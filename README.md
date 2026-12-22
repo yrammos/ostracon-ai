@@ -58,7 +58,7 @@ For each source, the agent works in five stages
    - b. **Retrieves the remaining fields**: any other field the type takes (editor, series, edition, translator, and so on), answered by Claude or Gemini from the 2b search results without searching again (for a review, only the curated questions: the results describe the reviewed work) (`gemini_question_search` lets Gemini search again), or taken from AI Mode's entry, cleaned, if 3a kept its type [`gemini_type_check`].
    - c. **Applies them by precedence**: these values fill gaps and replace values that came only from Google Scholar; values from the source, CrossRef and the library stand.
 5. **Cleanup**
-   - a. **Enforces house style compliance**: i.e., with the library's normalization rules and spellings, and without the fields you never record [`house_cleanup`, `drop_fields`].
+   - a. **Enforces house style compliance**: i.e., with the library's normalization rules and spellings, and without the fields you never record [`house_cleanup`, `drop_fields`]. Whatever the settings, a field holding a TeX command outside a short list (`ALLOWED_COMMANDS` in `src/bib_audit.py`) is removed whole: typeset, such a command runs on your machine and can read your files.
    - b. **Validates the new entry**: using biber against biblatex-chicago's data model, with one repair by Claude [`validate_entries`, `repair_entries`]; a test compile shows that every field prints [`render_check`].
    - c. **Saves the output**: in the staging file, or in BibDesk [`autofile_bibdesk`].
 
@@ -72,9 +72,10 @@ that nothing confirmed (`% INFERRED`).
 
 **Review colour.** An entry is coloured amber in BibDesk only when something has
 failed: biber still rejects it after the repair attempt, one of its fields does
-not appear in the printed citation, the source is too thin to trust or is not the
-work at all (a login page, for instance), or, with `require_langid`, it has no
-`Langid`. Doubts that could not be settled are logged, not coloured.
+not appear in the printed citation, a field was removed for holding a TeX command
+outside the list, the source is too thin to trust or is not the work at all (a
+login page, for instance), or, with `require_langid`, it has no `Langid`. Doubts
+that could not be settled are logged, not coloured.
 
 **Blocked pages.** When a bookmarked page cannot be fetched directly, because a
 bot challenge or a login wall stands in the way, it is read from a Safari or

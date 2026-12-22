@@ -77,7 +77,8 @@ class ExtractionResult:
     inferred_fields: list = field(default_factory=list)
 
     # biber data-model warnings left after biblatex-chicago's documented
-    # usages are excused. Written as "% VALIDATION: ...".
+    # usages are excused, preceded by one line per field removed for holding
+    # a TeX command off the list. Written as "% VALIDATION: ...".
     validation: list = field(default_factory=list)
 
     # The model's written reasoning for the entry type (<type_analysis>),

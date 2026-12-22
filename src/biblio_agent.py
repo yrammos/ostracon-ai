@@ -26,6 +26,7 @@ import claude_search
 import gemini_search
 import type_fields
 import house_style
+import bib_audit
 import library_match
 import repairs
 from api_keys import resolve_api_keys
@@ -1112,6 +1113,19 @@ excerpt's text won't (e.g. an embedded Author field):
                 if dropped:
                     self._log(f"   Dropped (drop_fields): {', '.join(dropped)}", 'info')
 
+            # A field holding a TeX command off the list (bib_audit.
+            # ALLOWED_COMMANDS) is removed whole and the entry colored:
+            # typeset, the command would run with the user's rights, in the
+            # render check below and in every document citing the entry.
+            # After the cleanup, which turns accent macros into letters;
+            # before the first compile. Not a matter of house style, so it
+            # does not depend on house_cleanup.
+            command_notes = []
+            if entry is not None:
+                bibtex_entry, command_notes = self._strip_foreign_commands(bibtex_entry)
+                if command_notes:
+                    needs_color = True
+
             inferred = list(self.inferred_fields) if entry is not None else []
             if inferred:
                 self._log(f"   ⚠️  Inferred, not read from the source: {', '.join(inferred)}", 'warning')
@@ -1169,7 +1183,7 @@ excerpt's text won't (e.g. an embedded Author field):
                 amber_reason=amber_reason,
                 field_sources=field_sources,
                 inferred_fields=inferred,
-                validation=validation,
+                validation=command_notes + validation,
                 type_analysis=type_analysis,
                 gemini=gemini,
             )
@@ -1576,6 +1590,13 @@ Journaltitle), Langid, and the bookkeeping fields as they are."""
         if not retype and enrich.get_entry_type(fixed) != enrich.get_entry_type(entry_text):
             self._log("   ⚠️  Repair changed a decided type - kept as it was", 'warning')
             return entry_text, False
+        # The entry came in clean (_strip_foreign_commands); a reply that is
+        # not would put a command in front of TeX again.
+        foreign = bib_audit.foreign_commands(fixed)
+        if foreign:
+            self._log(f"   ⚠️  Repair reply holds {', '.join(foreign)}, not on the list of "
+                      "commands a field may hold - kept as it was", 'warning')
+            return entry_text, False
         old, new = enrich.parse_bibtex_fields(entry_text), enrich.parse_bibtex_fields(fixed)
         known = _tokens(content.text or '') | set().union(*(_tokens(v) for v in old.values()))
         for f, v in new.items():
@@ -1596,6 +1617,23 @@ Journaltitle), Langid, and the bookkeeping fields as they are."""
         if changed:
             self._log("   Repaired the entry", 'info')
         return fixed, changed
+
+    def _strip_foreign_commands(self, entry_text):
+        """(entry_text, notes): the entry without the fields that hold a TeX
+        command off bib_audit's list, and one line per finding, logged here
+        and saved with the entry as a % VALIDATION comment. A command outside
+        any field (in the cite key) cannot be removed with a field; it is
+        reported, and the render check refuses to compile the entry."""
+        entry_text, removed = house_style.strip_foreign_commands(entry_text)
+        notes = [f"removed {name}: {', '.join(commands)} not on the list of commands a field may hold"
+                 for name, commands in removed]
+        left = bib_audit.foreign_commands(entry_text)
+        if left:
+            notes.append(f"{', '.join(left)} outside any field (the cite key?): "
+                         "not on the list of commands an entry may hold")
+        for note in notes:
+            self._log(f"   ⚠️  {note[0].upper()}{note[1:]} - flagging for review", 'warning')
+        return entry_text, notes
 
     def _render_check(self, entry_text, content, model, retype=False, may_repair=True):
         """Compile the entry and read what prints (cleanup spec §2).

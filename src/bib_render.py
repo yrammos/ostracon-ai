@@ -24,6 +24,7 @@ import tempfile
 import unicodedata
 from pathlib import Path
 
+import bib_audit
 from bib_validate import ValidatorUnavailable, tool
 
 USER_TEMPLATE = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") \
@@ -59,7 +60,13 @@ def render(entry_text, citekey):
     """Plain text of the compiled preview for one entry.
 
     Raises ValidatorUnavailable when the harness itself is missing (no
-    template, no TeX), RenderFailed when the compile dies on this entry."""
+    template, no TeX), RenderFailed when the compile dies on this entry, or
+    is refused: an entry or cite key holding a TeX command off bib_audit's
+    list is not handed to TeX, which would run the command."""
+    foreign = bib_audit.foreign_commands(entry_text) + bib_audit.foreign_commands(citekey)
+    if foreign:
+        raise RenderFailed(f"{', '.join(dict.fromkeys(foreign))} not on the list of commands "
+                           "an entry may hold (bib_audit.ALLOWED_COMMANDS); not compiled")
     template = template_path()
     if not template.is_file():
         raise ValidatorUnavailable(f"preview template not found: {template}")
