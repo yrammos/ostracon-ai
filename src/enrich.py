@@ -75,6 +75,11 @@ _CHAPTER_TYPES = ('incollection', 'inbook', 'inproceedings')
 # a bare '@' is not evidence of an entry - a model explaining itself will quote
 # `@Suppbook` in its prose before the entry itself (#32).
 ENTRY_OPENER = re.compile(r'^@([A-Za-z]+)\s*\{', re.MULTILINE)
+
+# Blocks that open like an entry and are not one; bib_audit.scan() sets the
+# same three aside. A @preamble is TeX that runs in every document loading
+# the file, and no reply is asked for any of them.
+_NOT_ENTRIES = ('comment', 'preamble', 'string')
 _FENCE_LINE = re.compile(r'^```[A-Za-z]*[ \t]*$', re.MULTILINE)
 
 
@@ -100,13 +105,26 @@ def isolate_entry(text):
     as an entry. `extra` is the text outside the entry with code fences and
     whitespace removed: empty for a bare or fenced entry, non-empty when the
     response carried commentary or a second entry.
+
+    @preamble, @string and @comment blocks, in any letter case, are not
+    entries: each is skipped whole, so an `@Book{` inside one is not taken for
+    the entry, and lands in `extra`. A response holding nothing else has no
+    entry, and neither has one whose first opener, of either kind, never
+    closes.
     """
-    m = ENTRY_OPENER.search(text)
-    close = _matching_brace(text, m.end() - 1) if m else None
-    if close is None:
-        return None, text.strip()
-    outside = text[:m.start()] + '\n' + text[close + 1:]
-    return text[m.start():close + 1], _FENCE_LINE.sub('', outside).strip()
+    pos = 0
+    for m in ENTRY_OPENER.finditer(text):
+        if m.start() < pos:
+            continue                    # inside a block already skipped
+        close = _matching_brace(text, m.end() - 1)
+        if close is None:
+            break
+        if m.group(1).lower() in _NOT_ENTRIES:
+            pos = close + 1
+            continue
+        outside = text[:m.start()] + '\n' + text[close + 1:]
+        return text[m.start():close + 1], _FENCE_LINE.sub('', outside).strip()
+    return None, text.strip()
 
 
 def get_entry_type(entry_text):
