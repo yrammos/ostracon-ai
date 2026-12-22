@@ -1623,7 +1623,8 @@ Journaltitle), Langid, and the bookkeeping fields as they are."""
         command off bib_audit's list, and one line per finding, logged here
         and saved with the entry as a % VALIDATION comment. A command outside
         any field (in the cite key) cannot be removed with a field; it is
-        reported, and the render check refuses to compile the entry."""
+        reported, the render check refuses to compile the entry, and
+        save_entry() refuses to save it."""
         entry_text, removed = house_style.strip_foreign_commands(entry_text)
         notes = [f"removed {name}: {', '.join(commands)} not on the list of commands a field may hold"
                  for name, commands in removed]
@@ -2311,6 +2312,20 @@ end tell'''
             error_msg = enrich.brace_problem(rejected) or "response is not a BibTeX entry"
             self.save_error = error_msg
             self.save_failure(rejected, pdf_path.name, error_msg)
+            self.notify_failure(pdf_path.name, error_msg)
+            return False
+
+        # Nor an entry still holding a TeX command off the list (bib_audit.
+        # ALLOWED_COMMANDS), in either mode. extract_bibtex() removes the
+        # fields that hold one; what it cannot remove (a command in the cite
+        # key) and whatever reached this method another way stops here.
+        # Checked on the entry alone: the % comments attached below name the
+        # commands that were removed.
+        foreign = bib_audit.foreign_commands(entry)
+        if foreign:
+            error_msg = f"{', '.join(foreign)} not on the list of commands an entry may hold"
+            self.save_error = error_msg
+            self.save_failure(entry, pdf_path.name, error_msg)
             self.notify_failure(pdf_path.name, error_msg)
             return False
 
