@@ -297,8 +297,9 @@ its ground truth ship empty: build them from your library with
 **Entry saved to `failed_bib_file`.** The reply held no well-formed entry
 (unbalanced braces, prose only, nothing but a `@preamble`, `@string` or
 `@comment` block), or the entry holds a TeX command outside the list where no
-field could be removed with it; the `% Error` line names the command. Repair
-it by hand and move it across.
+field could be removed with it; the `% Error` line names the command. Such
+commands are written there spelled out (`<backslash>input` for `\input`), so
+that nothing refused is live in the file. Repair it by hand and move it across.
 
 **Entry amber in BibDesk.** See "What colours an entry" above; the log and the
 entry's `% AMBER` comment say which failure.
