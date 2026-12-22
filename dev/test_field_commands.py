@@ -11,10 +11,14 @@ spellings that avoid the words `protect` and `input` (test compiles,
 Covered: the list and the predicate (bib_audit), the audit rule, the removal
 (house_style.strip_foreign_commands), and its three places in the pipeline:
 extract_bibtex() before the first compile, the repair call's reply, and
-bib_render.render()'s refusal.
+bib_render.render()'s refusal. Then what a field's removal cannot reach: a
+@preamble, @string or @comment block in the reply (enrich.isolate_entry) and
+a command outside any field, which save_entry() refuses to save.
 
-Stubbed: the Anthropic client (scripted replies) and, in the pipeline tests,
-bib_render.render (records what it is handed). Not stubbed: the scanner, the
+Stubbed: the Anthropic client (scripted replies), in the pipeline tests
+bib_render.render (records what it is handed), and in the save tests
+_save_via_bibdesk (records its call; BibDesk is never reached). The save
+tests write to temporary files only, with notifications off. Not stubbed: the scanner, the
 predicate, the removal, the cleanup that runs before it. One test compiles
 for real and is skipped without TeX.
 
@@ -41,6 +45,7 @@ import bib_audit  # noqa: E402
 import bib_render  # noqa: E402
 import bib_validate  # noqa: E402
 import biblio_agent  # noqa: E402
+import enrich  # noqa: E402
 import extract_pages  # noqa: E402
 import house_style  # noqa: E402
 
@@ -254,6 +259,149 @@ def test_a_clean_entry_passes_untouched_and_uncolored():
     assert r"Addendum = {with a \mkbibemph{listed} command}" in result.entry, result.entry
     assert not any("not on the list" in l for l in logs), logs
     assert not any(v.startswith("removed") for v in result.validation), result.validation
+
+
+# --- what a field's removal cannot reach ------------------------------------
+
+BOOK = "@Book{k,\n Title={A},\n}"
+
+# The reply that was saved whole (reproduced on 564f467), and its relatives.
+# The @comment holds a line-initial `@Book{`, the opener isolate_entry looks for.
+BLOCKS = {
+    "preamble": '@preamble{"\\input{/etc/hosts}"}',
+    "PREAMBLE, spaced": '@PREAMBLE {"\\input{/etc/hosts}"}',
+    "String": '@String{jan = "\\input{/etc/hosts}"}',
+    "Comment holding an entry": "@Comment{\n@Book{inner,\n Title={\\input{/etc/hosts}},\n}\n}",
+}
+
+
+def test_isolate_entry_skips_preamble_string_and_comment_blocks():
+    for name, block in BLOCKS.items():
+        entry, extra = enrich.isolate_entry(f"{block}\n{BOOK}\n")
+        assert entry == BOOK, (name, entry)
+        assert extra == block, (name, extra)
+    everything = "\n".join(BLOCKS.values())
+    entry, extra = enrich.isolate_entry(f"```bibtex\n{everything}\n{BOOK}\n```")
+    assert entry == BOOK, entry
+    assert extra == everything, extra
+
+
+def test_isolate_entry_finds_no_entry_in_such_blocks_alone():
+    for name, block in BLOCKS.items():
+        assert enrich.isolate_entry(block) == (None, block), name
+    # An unclosed block swallows what follows it, as BibTeX would read it.
+    assert enrich.isolate_entry(f'@preamble{{"\\input{{a}}"\n{BOOK}\n')[0] is None
+
+
+def _saver(td, autofile):
+    """(agent, main .bib, failed .bib, the dict a BibDesk import would land
+    in). Both files are in `td`; _save_via_bibdesk only records."""
+    main, failed = Path(td) / "main.bib", Path(td) / "failed.bib"
+    main.write_text(LIBRARY_BEFORE, encoding="utf-8")
+    agent = biblio_agent.BiblioAgent(str(ROOT / "config.yaml"))
+    agent.config.update(main_bib_file=str(main), failed_bib_file=str(failed),
+                        autofile_bibdesk=autofile, verbose=False,
+                        interface=dict(agent.config.get("interface") or {}, notifications=False))
+    calls = {}
+    agent._save_via_bibdesk = lambda entry, bib_path, **kw: calls.update(entry=entry, bib_path=bib_path, **kw)
+    return agent, main, failed, calls
+
+
+LIBRARY_BEFORE = "@book{Old,\n\tTitle = {Already Here},\n}\n\n"
+
+
+def _save(result, autofile):
+    """save_entry() into a temporary library. Returns (ok, save_error, the
+    main file afterwards, the failed file afterwards, the BibDesk call)."""
+    with tempfile.TemporaryDirectory() as td, redirect_stderr(io.StringIO()):
+        agent, main, failed, calls = _saver(td, autofile)
+        ok = agent.save_entry(result, "x.webloc")
+        return (ok, agent.save_error, main.read_text(encoding="utf-8"),
+                failed.read_text(encoding="utf-8") if failed.exists() else "", calls)
+
+
+def _assert_refused(result, autofile, *named):
+    ok, error, main, failed, calls = _save(result, autofile)
+    where = "BibDesk mode" if autofile else "plain-file mode"
+    assert ok is False, where
+    assert main == LIBRARY_BEFORE, (where, main)
+    assert calls == {}, (where, calls)
+    for word in named:
+        assert word in (error or ""), (where, error)
+    assert f"% Error: {error}" in failed, (where, failed)
+
+
+def test_a_reply_holding_only_a_preamble_is_not_saved():
+    reply = BLOCKS["preamble"]
+    result, logs, rendered = _extract(reply)
+    assert rendered == [], rendered
+    assert any("no complete BibLaTeX entry" in l for l in logs), logs
+    for autofile in (False, True):
+        _assert_refused(result, autofile, "response is not a BibTeX entry")
+        _assert_refused(biblio_agent.ExtractionResult(entry=reply), autofile,
+                        "response is not a BibTeX entry")
+
+
+def test_a_preamble_before_the_entry_is_dropped_and_the_entry_saved():
+    result, logs, rendered = _extract(f"{BLOCKS['preamble']}\n{MODEL_ENTRY % 'reprint'}")
+    assert result.entry.startswith("@book{Doe2020,"), result.entry
+    assert any("outside the entry" in l for l in logs), logs
+    for autofile in (False, True):
+        ok, error, main, failed, calls = _save(result, autofile)
+        saved = calls.get("entry", "") if autofile else main
+        assert ok is True and error is None and failed == "", (autofile, error, failed)
+        assert "Title = {A Study}" in saved, (autofile, saved)
+        assert "preamble" not in saved.lower() and "\\input" not in saved, (autofile, saved)
+
+
+def test_a_command_in_the_cite_key_is_not_saved_in_either_mode():
+    reply = "@book{K\\input{/etc/hosts},\n\tTitle = {A Study},\n\tDate = {2020},\n}"
+    result, logs, rendered = _extract(reply)
+    assert result.needs_color is True and "\\input" in result.entry, result.entry
+    for autofile in (False, True):
+        _assert_refused(result, autofile, "\\input", "not on the list")
+
+
+def test_an_entry_reaching_save_with_a_foreign_command_is_not_saved():
+    for name, value in FORMS.items():
+        result = biblio_agent.ExtractionResult(entry=MODEL_ENTRY % value, source_label="a test")
+        command = "^^" if name == "caret-notation" else bib_audit.foreign_commands(value)[0]
+        for autofile in (False, True):
+            _assert_refused(result, autofile, command, "not on the list")
+
+
+def test_an_entry_whose_field_was_removed_still_saves_with_its_comment():
+    # The % VALIDATION comment names the commands removed; it must not be
+    # what the save check reads.
+    result, logs, rendered = _extract(MODEL_ENTRY % FORMS["protect-input"])
+    comment = "% VALIDATION: removed Addendum: \\protect, \\input not on the list of commands a field may hold\n"
+    assert comment.strip() in result.comment_lines(), result.comment_lines()
+    for autofile in (False, True):
+        ok, error, main, failed, calls = _save(result, autofile)
+        assert ok is True and error is None and failed == "", (autofile, error, failed)
+        saved = calls["entry"] if autofile else main
+        assert comment + "@book{Doe2020," in saved, (autofile, saved)
+        assert "Addendum" not in saved.split(comment)[1], (autofile, saved)
+        if autofile:
+            assert main == LIBRARY_BEFORE and calls["needs_color"] is True, calls
+        else:
+            assert calls == {}, calls
+
+
+def test_a_normal_entry_saves_exactly_as_before():
+    # Passes on the code before the save check too: it pins what must not move.
+    entry = CLEAN.strip()
+    result = biblio_agent.ExtractionResult(entry=f"```bibtex\n{entry}\n```", source_label="a test")
+    expected = "% INCOMPLETE: missing volume, pages\n% Source: a test\n" + entry
+    ok, error, main, failed, calls = _save(result, False)
+    assert (ok, error, failed, calls) == (True, None, "", {}), (ok, error, failed, calls)
+    assert main == LIBRARY_BEFORE + expected + "\n\n", main
+
+    ok, error, main, failed, calls = _save(result, True)
+    assert (ok, error, failed, main) == (True, None, "", LIBRARY_BEFORE), (ok, error, failed)
+    assert calls["entry"] == expected, calls["entry"]
+    assert (calls["needs_color"], calls["auto_file"]) == (False, False), calls
+    assert Path(calls["bib_path"]).name == "main.bib", calls
 
 
 def _bare_agent(replies):
