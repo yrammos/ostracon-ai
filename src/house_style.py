@@ -107,6 +107,50 @@ def drop_fields(entry_text, fields):
     return entry_text, dropped
 
 
+def strip_foreign_commands(entry_text):
+    """(text, removed): entry_text without the fields that hold a TeX command
+    off bib_audit's list; removed is [(field name, [commands])].
+
+    A field goes whole, since a value with part of it cut out is a value
+    nobody wrote. The entry itself stays, and so does its cite key: a command
+    in the key is not removed here, so a caller that needs the text clean
+    asks bib_audit.foreign_commands() about what comes back.
+
+    The entry is cut at its top-level commas and each piece is judged as it
+    stands, name and delimiters included, so a field written in a way no
+    field parser expects (quoted, concatenated, two to a line) cannot carry a
+    command past the check. Text that holds no complete entry comes back
+    unchanged."""
+    m = bib_audit.ENTRY_RE.search(entry_text)
+    close = bib_audit._matching_brace(entry_text, m.end() - 1) if m else None
+    if close is None:
+        return entry_text, []
+    body = entry_text[m.end():close]
+    pieces, i = [], 0
+    while True:
+        comma = bib_audit._top_level_comma(body, i)
+        pieces.append(body[i:len(body) if comma is None else comma])
+        if comma is None:
+            break
+        i = comma + 1
+
+    kept, removed = [pieces[0]], []
+    for piece in pieces[1:]:
+        foreign = bib_audit.foreign_commands(piece)
+        if foreign:
+            name = bib_audit.FIELD_RE.match(piece)
+            removed.append((name.group(2) if name else piece.strip()[:20], foreign))
+        else:
+            kept.append(piece)
+    if not removed:
+        return entry_text, []
+    body = ','.join(kept) if len(kept) > 1 else kept[0] + ','
+    # The last piece carried the line break before the closing brace.
+    if not body.endswith('\n') and pieces[-1].endswith('\n'):
+        body += '\n'
+    return entry_text[:m.end()] + body + entry_text[close:], removed
+
+
 def snap_to_library(entry_text, library_path):
     """(text, changes): each SNAP_FIELDS value given the library's spelling
     when the library holds an equivalent one; changes is [(field, old, new)]."""

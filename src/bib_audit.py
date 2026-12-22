@@ -362,6 +362,57 @@ UNDEFINED_MACRO = re.compile(
     r"\\(reviewof|byeditor|bytranslator|byauthor|nodate|newseries|volume|"
     r"number|edition|reprint|translation)\{")
 
+# The TeX commands a field may contain. A field's text is typeset: biber
+# copies it into the .bbl, and TeX then runs every command in it, in the
+# render check here and in any document that cites the entry. A command that
+# reads a file reads it with the user's own rights: `\protect\input{...}` in
+# an Addendum put a local file's text on the rendered page (test compile,
+# 2026-12-22).
+#
+# The test is a list of what is allowed, not of what is dangerous, because a
+# dangerous name can always be spelled another way: `\csname` builds any
+# command from plain letters, `\InputIfFileExists` reads a file without the
+# word `input`, and `^^5c` is a backslash to TeX (all three read the file in
+# the same test compile).
+#
+# The list is every command in the field values of a working library of some
+# 5,900 entries, counted on 2026-12-22: 16 control words and 5 control
+# symbols. Add a command here when entries have a use for it and it only
+# typesets; anything else in a new entry costs the entry that field
+# (house_style.strip_foreign_commands).
+ALLOWED_COMMANDS = frozenset("""
+    foreignlanguage bibstring mkbibemph mkbibquote autocap emph mbox
+    textsc textsuperscript texttt LaTeX lips flat sharp hat widehat
+    """.split())
+ALLOWED_SYMBOLS = frozenset('&,"_ ')     # \&  \,  \"  \_  and backslash-space
+
+# A control word, a control symbol, or a backslash that ends the text. `@`
+# counts as a letter: package internals such as `\@@input` are spelled with
+# it, and where TeX reads it as a letter that is one command, not `\@` and a
+# word.
+_TEX_COMMAND = re.compile(r"\\(?:([A-Za-z@]+)|(.)|$)", re.DOTALL)
+
+
+def foreign_commands(value: str) -> list:
+    """The TeX commands in `value` that are not on the list, as written and
+    in order of first appearance; `^^` stands for TeX's caret notation, which
+    can spell a backslash. Empty when the text holds none.
+
+    Takes any text, not only a field's value: run over a whole entry it also
+    covers the cite key and the field names."""
+    found = []
+    for m in _TEX_COMMAND.finditer(value):
+        word, symbol = m.group(1), m.group(2)
+        if word is not None:
+            allowed = word in ALLOWED_COMMANDS
+        else:
+            allowed = symbol is not None and (symbol in ALLOWED_SYMBOLS or symbol.isspace())
+        if not allowed and m.group() not in found:
+            found.append(m.group())
+    if "^^" in value:
+        found.append("^^")
+    return found
+
 
 # English function words. Their presence is a far better signal of the title's
 # own language than the presence of an accented letter, which usually marks
@@ -945,6 +996,13 @@ def run_rules(entries):
                 hit("undefined-macro", e.citekey,
                     f"{f.key}: {m.group(0)} -- did you mean "
                     f"\\bibstring{{{m.group(1)}}}?")
+
+        # --- Commands off the list ---------------------------------------
+        # Every field, the protected ones included: TeX typesets them all.
+        for f in e.fields:
+            foreign = foreign_commands(f.value)
+            if foreign:
+                hit("foreign-command", e.citekey, f"{f.key}: {' '.join(foreign)}")
 
         # --- Straight quotes in title ------------------------------------
         if t and re.search(r"(?<![A-Za-z])['\"]", t.value) and "\\mkbibquote" not in t.value:
