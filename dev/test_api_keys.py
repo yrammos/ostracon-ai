@@ -2,7 +2,7 @@
 """
 Self-test for api_keys.py: which source an API key comes from, and what a
 failing key command is allowed to say. Also that the other self-tests fetch no
-key at all.
+key at all, and that test_setup.py's exit code reports a failed check.
 
 The commands are this interpreter running a one-line script, so the test
 needs no helper on PATH and touches no keychain. Constructed fixtures: never
@@ -13,13 +13,16 @@ reads config.yaml, no network, no API call.
 
 from __future__ import annotations
 
+import io
 import json
 import os
 import re
 import shlex
 import sys
 import tempfile
+from contextlib import redirect_stdout
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
@@ -176,6 +179,23 @@ def test_self_tests_build_their_agent_offline():
     return True
 
 
+def test_setup_check_exit_code():
+    import test_setup
+    fatal = ("test_imports", "test_config", "test_project_files", "test_documentation",
+             "test_citekeys_named_in_guidelines")
+    optional = ("test_ocr", "test_pdf_folder")
+
+    def status(failing=None):
+        checks = {name: mock.Mock(return_value=name != failing) for name in fatal + optional}
+        with mock.patch.multiple(test_setup, **checks), redirect_stdout(io.StringIO()):
+            return test_setup.main()
+
+    got = {name: status(name) for name in (None,) + fatal + optional}
+    want = {None: 0, **dict.fromkeys(fatal, 1), **dict.fromkeys(optional, 0)}
+    assert got == want, got
+    return True
+
+
 TESTS = [
     test_plaintext_wins_over_env_and_command,
     test_placeholder_counts_as_unset,
@@ -190,6 +210,7 @@ TESTS = [
     test_tilde_in_first_word_is_expanded,
     test_offline_agent_runs_no_key_command,
     test_self_tests_build_their_agent_offline,
+    test_setup_check_exit_code,
 ]
 
 
