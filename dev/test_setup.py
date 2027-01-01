@@ -384,10 +384,14 @@ def preflight():
 
 
 def main():
+    """The full report. Returns the exit code: 1 when a run could not work
+    (imports, configuration, context files) or the repository contradicts
+    itself (documentation, citekeys); 0 when only OCR or pdf-in/, which a
+    working setup may lack, is missing."""
     print("=" * 60)
     print("Bibliographic Extractor - Setup Test")
     print("=" * 60)
-    
+
     results = {
         'imports': test_imports(),
         'config': test_config(),
@@ -397,38 +401,42 @@ def main():
         'documentation': test_documentation(),
         'citekeys': test_citekeys_named_in_guidelines(),
     }
-    
+
     print("\n" + "=" * 60)
     print("Summary")
     print("=" * 60)
-    
-    critical = ['imports', 'config']
-    critical_passed = all(results[k] for k in critical)
-    
-    if critical_passed:
+
+    required = {
+        'imports': "Install the missing packages (see above)",
+        'config': "Fix config.yaml (see above)",
+        'project_files': "Restore the missing context files (see above)",
+        'documentation': "README.md or NOTES.md has drifted from the code (see above)",
+        'citekeys': "extraction-rules.md cites an example that no longer exists (see above)",
+    }
+    optional = {
+        'ocr': "Install ocrmypdf, or fix the OCR engine, to handle scanned PDFs (see above)",
+        'pdf_folder': "Create pdf-in/ and drop sources there for --all",
+    }
+    failed = [advice for check, advice in required.items() if not results[check]]
+    missing = [advice for check, advice in optional.items() if not results[check]]
+
+    if failed:
+        print("✗ Setup check failed:")
+        for advice in failed:
+            print(f"   - {advice}")
+    else:
         print("✓ Core requirements met - ready to process PDFs!")
         print("\nTry: python3 src/biblio_agent.py path/to/your-file.pdf")
-    else:
-        print("✗ Some critical requirements missing")
-        print("\nPlease fix the errors above before running the agent.")
-    
-    optional = ['project_files', 'ocr', 'pdf_folder', 'documentation', 'citekeys']
-    if not all(results[k] for k in optional):
+
+    if missing:
         print("\n⚠  Optional components missing:")
-        if not results['project_files']:
-            print("   - Restore the missing context files (see above)")
-        if not results['ocr']:
-            print("   - Install ocrmypdf, or fix the OCR engine, to handle scanned PDFs (see above)")
-        if not results['pdf_folder']:
-            print("   - Create pdf-in/ and drop sources there for --all")
-        if not results['documentation']:
-            print("   - README.md has drifted from the code (see above)")
-        if not results['citekeys']:
-            print("   - extraction-rules.md cites an example that no longer exists (see above)")
-    
+        for advice in missing:
+            print(f"   - {advice}")
+
     print()
+    return 1 if failed else 0
 
 if __name__ == "__main__":
     if "--preflight" in sys.argv:
         sys.exit(preflight())
-    main()
+    sys.exit(main())

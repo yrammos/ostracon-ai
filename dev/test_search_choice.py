@@ -12,6 +12,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
 import biblio_agent as ba  # noqa: E402
+from offline_agent import offline_agent  # noqa: E402
 
 
 def test_choices_offer_gemini_only_with_a_key():
@@ -37,7 +38,7 @@ def test_apply_choice_sets_both_keys():
 def test_the_batch_applies_the_windows_choice_before_a_file():
     import tempfile
     from unittest import mock
-    agent = ba.BiblioAgent(str(ROOT / "config.yaml"))
+    agent = offline_agent()
     agent.config.update(gemini_type_check=False, type_search="claude")
     seen = []
 

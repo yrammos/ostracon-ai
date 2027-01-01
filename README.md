@@ -110,8 +110,10 @@ stale.
 
 `dev/test_setup.py` checks dependencies, configuration, the context files, OCR,
 and that the documentation names every configuration key, command-line flag and
-tracked file. The quick action runs `dev/test_setup.py --preflight` before each
-batch. The self-tests (`dev/test_*.py`, `dev/eval/test_eval.py`) are listed in
+tracked file. It exits 1 when any of these fails, except OCR or a missing
+`pdf-in/`, which it only reports. The quick action runs
+`dev/test_setup.py --preflight` before each batch. The self-tests
+(`dev/test_*.py`, `dev/eval/test_eval.py`) are listed in
 [`NOTES.md`](NOTES.md#developer-tooling).
 
 ## Configuration
@@ -349,6 +351,7 @@ of itself. `rm -rf "$TMPDIR"/par-*` and re-run.
 ```
 ostracon-ai/
 ├── CLAUDE.md               # Instructions for agents developing this repository
+├── .mcp.json               # MCP server for Claude Code sessions in this repository
 ├── NOTES.md                # Design notes, measurements, developer tooling
 ├── config.yaml.example     # Copy to config.yaml
 ├── install                 # Links bib-audit; rebuilds the quick action when stale

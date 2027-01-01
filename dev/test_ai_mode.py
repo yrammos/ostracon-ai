@@ -23,6 +23,7 @@ import ai_mode  # noqa: E402
 import biblio_agent  # noqa: E402
 import extract_pages  # noqa: E402
 import gemini_search  # noqa: E402
+from offline_agent import offline_agent  # noqa: E402
 
 ANSWER = """@incollection{degroot2010music,
   author    = {De Groot, Rokus},
@@ -94,7 +95,7 @@ def _run(answer, draft=DRAFT, fallback=None, questions=None):
 
 
 def _run_unpatched(answer, draft=DRAFT):
-    agent = biblio_agent.BiblioAgent(str(ROOT / "config.yaml"))
+    agent = offline_agent()
     agent.config.update(enrich_missing_fields=False, validate_entries=False, gemini_type_check=True,
                         gemini_api_key=None, require_langid=False, library_match=False,
                         house_cleanup=False, render_check=False, type_search="ai-mode")

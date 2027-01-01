@@ -24,6 +24,7 @@ sys.path.insert(0, str(ROOT / "src"))
 import biblio_agent  # noqa: E402
 import extract_pages  # noqa: E402
 import gemini_search  # noqa: E402
+from offline_agent import offline_agent  # noqa: E402
 
 DRAFT = "@article{X,\n  Author = {De Groot, Rokus},\n  Title = {Music at the Limits},\n  Journaltitle = {How the West Was Won},\n}"
 REDONE = ("@incollection{X,\n  Author = {De Groot, Rokus},\n  Title = {Music at the Limits},\n"
@@ -45,7 +46,7 @@ class _Messages:
 
 
 def _run(replies, decided=None, answers=None, check=True, key="KEY", extra=None):
-    agent = biblio_agent.BiblioAgent(str(ROOT / "config.yaml"))
+    agent = offline_agent()
     agent.config.update(enrich_missing_fields=False, validate_entries=False,
                         gemini_type_check=check, gemini_api_key=key, require_langid=False,
                         type_search="gemini")

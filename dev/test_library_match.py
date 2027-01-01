@@ -505,9 +505,10 @@ def test_pipeline_fills_from_the_library_before_gemini():
     import biblio_agent
     import extract_pages
     import gemini_search
+    from offline_agent import offline_agent
     entry = NEW.replace("\tPages", "\tLocation = {Evanston},\n\tBooksubtitle = {Remembered Wrongly},\n"
                         "\tPublisher = {University of Chicago Press},\n\tPages")
-    agent = biblio_agent.BiblioAgent(str(ROOT / "config.yaml"))
+    agent = offline_agent()
     agent.config.update(enrich_missing_fields=False, validate_entries=False, render_check=False,
                         gemini_type_check=True, gemini_api_key="KEY", require_langid=False,
                         house_cleanup=False, library_bib_file=str(_lib()), library_exemplars=True,

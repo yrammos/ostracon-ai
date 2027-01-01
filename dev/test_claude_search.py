@@ -26,6 +26,7 @@ import estimate_cost  # noqa: E402
 import models  # noqa: E402
 import extract_pages  # noqa: E402
 import gemini_search  # noqa: E402
+from offline_agent import offline_agent  # noqa: E402
 
 
 class Block(dict):
@@ -132,7 +133,7 @@ def test_the_search_history_is_cached_for_both_follow_up_calls():
 
 
 def test_searches_are_recorded_and_priced():
-    agent = biblio_agent.BiblioAgent(str(ROOT / "config.yaml"))
+    agent = offline_agent()
     agent.client = type("C", (), {"messages": type("Ms", (), {"create": lambda self, **k: SEARCHED})()})()
     agent.usage = []
     agent._create("type-search", 100, model="haiku", messages=[])
@@ -151,7 +152,7 @@ REDONE = ("@incollection{X,\n  Author = {De Groot, Rokus},\n  Title = {Music at 
 
 
 def test_the_pipeline_uses_claude_by_default_and_never_calls_gemini():
-    agent = biblio_agent.BiblioAgent(str(ROOT / "config.yaml"))
+    agent = offline_agent()
     agent.config.update(enrich_missing_fields=False, validate_entries=False, gemini_type_check=True,
                         gemini_api_key=None, require_langid=False, library_match=False,
                         house_cleanup=False, render_check=False)
