@@ -1,18 +1,21 @@
 #!/usr/bin/env python3
 """
 Self-test for api_keys.py: which source an API key comes from, and what a
-failing key command is allowed to say.
+failing key command is allowed to say. Also that the other self-tests fetch no
+key at all.
 
 The commands are this interpreter running a one-line script, so the test
-needs no helper on PATH and touches no keychain. Never reads config.yaml,
-no network, no API call.
+needs no helper on PATH and touches no keychain. Constructed fixtures: never
+reads config.yaml, no network, no API call.
 
     python3 dev/test_api_keys.py
 """
 
 from __future__ import annotations
 
+import json
 import os
+import re
 import shlex
 import sys
 import tempfile
@@ -142,6 +145,37 @@ def test_tilde_in_first_word_is_expanded():
     return True
 
 
+def test_offline_agent_runs_no_key_command():
+    import offline_agent
+    names = ("anthropic", "scrapingdog", "gemini")
+    with tempfile.TemporaryDirectory() as td:
+        commands = {}
+        for name in names:
+            script = f"open({str(Path(td) / name)!r}, 'w').close(); print('a-key')"
+            commands[f"{name}_api_key_command"] = shlex.join([sys.executable, "-c", script])
+        config = Path(td) / "config.yaml"
+        config.write_text("".join(f"{k}: {json.dumps(v)}\n" for k, v in commands.items()), encoding="utf-8")
+
+        def ran():
+            return [n for n in names if (Path(td) / n).exists()]
+
+        agent = offline_agent.offline_agent(config)
+        assert ran() == [], ran()
+        assert agent.config["anthropic_api_key"] == offline_agent.PLACEHOLDER
+        assert agent.config["scrapingdog_api_key"] is None and agent.config["gemini_api_key"] is None
+        # The control: read the ordinary way, the same file runs all three.
+        offline_agent.biblio_agent.BiblioAgent.load_config(agent, config)
+        assert ran() == list(names), ran()
+    return True
+
+
+def test_self_tests_build_their_agent_offline():
+    direct = [p.name for p in sorted(Path(__file__).resolve().parent.glob("test_*.py"))
+              if re.search(r"BiblioAgent\(", p.read_text(encoding="utf-8"))]
+    assert not direct, f"use offline_agent() instead of BiblioAgent in {', '.join(direct)}"
+    return True
+
+
 TESTS = [
     test_plaintext_wins_over_env_and_command,
     test_placeholder_counts_as_unset,
@@ -154,6 +188,8 @@ TESTS = [
     test_missing_executable_fails,
     test_timeout_fails,
     test_tilde_in_first_word_is_expanded,
+    test_offline_agent_runs_no_key_command,
+    test_self_tests_build_their_agent_offline,
 ]
 
 

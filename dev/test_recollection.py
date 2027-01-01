@@ -74,9 +74,9 @@ def test_a_field_the_record_states_exactly_is_reported_as_confirmed():
 def _inferred(flagged, entry, record):
     import io
     from contextlib import redirect_stderr
-    import biblio_agent
     import extract_pages
-    agent = biblio_agent.BiblioAgent(str(ROOT / "config.yaml"))
+    from offline_agent import offline_agent
+    agent = offline_agent()
     content = extract_pages.SourceContent(text="t", label="PDF")
     with mock.patch.object(agent, "_audit_entry_grounding", return_value=flagged), \
          mock.patch.object(enrich, "crossref_by_biblio", return_value=record), \

@@ -99,6 +99,7 @@ Nothing in `dev/` runs during extraction.
 | `estimate_cost.py` | Measures the current prefix and prices it, per model. |
 | `install_service.py` | Builds the Automator workflow from `automator/script.sh` and installs it. |
 | `library_match_coverage.py` | Read-only: how often the library holds a chapter's book, and how often its fields are right, on a `.bib` of known entries. |
+| `offline_agent.py` | The `BiblioAgent` the self-tests use: the local `config.yaml` with placeholder API keys, so no key command runs. |
 | `render_entries.py` | `bib_render` over a `.bib` or saved run outputs. |
 | `test_setup.py` | Dependencies, configuration, context files, OCR, and documentation drift. `--preflight` is the fast subset the quick action runs. |
 | `validate_entries.py` | `bib_validate` over a `.bib` or saved run outputs. |

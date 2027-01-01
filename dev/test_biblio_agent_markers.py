@@ -29,8 +29,8 @@ The later tests cover a second path into the saved file: a model response that
 is not one bare entry (#32). Commentary quoting `@Suppbook` used to be taken as
 the start of the entry and saved, past both of save_entry()'s guards.
 
-No API call, no network: uses config.yaml as-is (BiblioAgent's __init__
-constructs an Anthropic client but never calls it here), redirected to a
+No API call, no network: uses config.yaml without its API keys
+(offline_agent.py), redirected to a
 temp main_bib_file with autofile_bibdesk off, so nothing touches BibDesk.
 
     python3 dev/test_biblio_agent_markers.py
@@ -49,10 +49,11 @@ sys.path.insert(0, str(ROOT / "src"))
 
 import biblio_agent  # noqa: E402
 import models  # noqa: E402
+from offline_agent import offline_agent  # noqa: E402
 
 
 def _agent(tmp_bib_path, autofile=False):
-    agent = biblio_agent.BiblioAgent(str(ROOT / "config.yaml"))
+    agent = offline_agent()
     agent.config["main_bib_file"] = str(tmp_bib_path)
     agent.config["autofile_bibdesk"] = autofile
     agent.config["gemini_type_check"] = False   # a local config may switch it on: no live calls

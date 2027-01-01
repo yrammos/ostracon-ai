@@ -28,6 +28,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
 import biblio_agent  # noqa: E402
+from offline_agent import offline_agent  # noqa: E402
 
 ENTRY = """@article{Jeong2019,
 \tAuthor = {Jeong, Dasaem and Kwon, Taegyun},
@@ -81,7 +82,7 @@ def test_import_gets_the_pending_key_then_the_generated_one():
 
 
 def _agent(tmp_bib, autofile):
-    agent = biblio_agent.BiblioAgent(str(ROOT / "config.yaml"))
+    agent = offline_agent()
     agent.config["main_bib_file"] = str(tmp_bib)
     agent.config["autofile_bibdesk"] = autofile
     agent.config["gemini_type_check"] = False

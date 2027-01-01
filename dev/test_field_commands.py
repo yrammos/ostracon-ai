@@ -24,8 +24,8 @@ tests write to temporary files only, with notifications off. Not stubbed: the sc
 predicate, the removal, the cleanup that runs before it. One test compiles
 for real and is skipped without TeX.
 
-Constructed fixtures. The pipeline test reads config.yaml, as the other
-extract_bibtex() tests do.
+Constructed fixtures. The pipeline test reads config.yaml without its API
+keys (offline_agent.py), as the other extract_bibtex() tests do.
 
     python3 dev/test_field_commands.py
 """
@@ -50,6 +50,7 @@ import biblio_agent  # noqa: E402
 import enrich  # noqa: E402
 import extract_pages  # noqa: E402
 import house_style  # noqa: E402
+from offline_agent import offline_agent  # noqa: E402
 
 SECRET = "/nonexistent/secret.txt"
 
@@ -209,7 +210,7 @@ class _Messages:
 def _extract(reply, **config):
     """extract_bibtex() on a stub source whose one model reply is `reply`.
     Returns (result, log lines, entries handed to bib_render.render)."""
-    agent = biblio_agent.BiblioAgent(str(ROOT / "config.yaml"))
+    agent = offline_agent()
     agent.config.update(enrich_missing_fields=False, validate_entries=False,
                         gemini_type_check=False, require_langid=False, render_check=True)
     agent.config.update(config)
@@ -300,7 +301,7 @@ def _saver(td, autofile):
     in). Both files are in `td`; _save_via_bibdesk only records."""
     main, failed = Path(td) / "main.bib", Path(td) / "failed.bib"
     main.write_text(LIBRARY_BEFORE, encoding="utf-8")
-    agent = biblio_agent.BiblioAgent(str(ROOT / "config.yaml"))
+    agent = offline_agent()
     agent.config.update(main_bib_file=str(main), failed_bib_file=str(failed),
                         autofile_bibdesk=autofile, verbose=False,
                         interface=dict(agent.config.get("interface") or {}, notifications=False))
